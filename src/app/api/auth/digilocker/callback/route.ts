@@ -1,0 +1,75 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { authUserSelect, getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { fetchDigilockerAadhaar } from "@/lib/digilockerProvider";
+import { hashAadhaar } from "@/lib/password";
+
+const callbackSchema = z.object({
+  verificationId: z.string().min(4),
+  demoLast4: z.string().regex(/^\d{4}$/).optional(),
+});
+
+export async function POST(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Please log in first" }, { status: 401 });
+  }
+
+  const body = await req.json();
+  const parsed = callbackSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid verification reference" }, { status: 400 });
+  }
+
+  const doc = await fetchDigilockerAadhaar({
+    verificationId: parsed.data.verificationId,
+    demoSeed: parsed.data.demoLast4
+      ? `demo-digilocker-${parsed.data.demoLast4}`
+      : `demo-user-${user.id}`,
+    demoLast4: parsed.data.demoLast4 || "6172",
+  });
+
+  if (!doc.ok || !doc.identitySeed || !doc.last4) {
+    return NextResponse.json(
+      { error: doc.message || "DigiLocker verification failed" },
+      { status: 400 }
+    );
+  }
+
+  const aadhaarHash = hashAadhaar(doc.identitySeed);
+
+  // One DigiLocker Aadhaar identity = One Nivaar account (anti-dealer dedup!)
+  const existing = await prisma.user.findUnique({
+    where: { aadhaarHash },
+    select: { id: true },
+  });
+  if (existing && existing.id !== user.id) {
+    return NextResponse.json(
+      {
+        error:
+          "This DigiLocker Aadhaar is already linked to another Nivaar account. One identity per end-user.",
+        code: "AADHAAR_ALREADY_USED",
+      },
+      { status: 409 }
+    );
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      phoneVerified: true,
+      idVerified: true,
+      aadhaarVerified: true,
+      aadhaarLast4: doc.last4,
+      aadhaarHash,
+      aadhaarVerifiedAt: new Date(),
+      ...(doc.verifiedName && user.name.startsWith("NCR User")
+        ? { name: doc.verifiedName }
+        : {}),
+    },
+    select: authUserSelect,
+  });
+
+  return NextResponse.json({ user: updated, provider: doc.mode });
+}

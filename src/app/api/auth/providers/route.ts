@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { getActiveAadhaarProvider } from "@/lib/aadhaarProvider";
+import { getActiveDigilockerProvider } from "@/lib/digilockerProvider";
 
 export async function GET() {
   return NextResponse.json({
-    aadhaarProvider: getActiveAadhaarProvider(),
+    digilockerProvider: getActiveDigilockerProvider(),
   });
 }

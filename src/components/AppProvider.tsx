@@ -294,7 +294,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 <form onSubmit={handleRegister} className="space-y-3 text-xs">
                   <div className="p-2.5 rounded-lg bg-[#F5F6F8] text-[#57585A]">
                     No separate SMS OTP needed — you&apos;ll verify once via{" "}
-                    <strong className="text-[#141414]">Aadhaar OKYC</strong> on the
+                    <strong className="text-[#141414]">DigiLocker</strong> on the
                     next step to unlock posting &amp; chat.
                   </div>
 
