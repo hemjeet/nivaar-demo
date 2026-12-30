@@ -1,7 +1,15 @@
 import type { Metadata } from "next";
+import { Outfit } from "next/font/google";
 import "./globals.css";
 import { AppProvider } from "@/components/AppProvider";
 import { Navbar } from "@/components/Navbar";
+
+const outfit = Outfit({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-outfit",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Nivaar — Verified Pre-Owned Electronics in Delhi NCR",
@@ -15,16 +23,26 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="en" className={outfit.variable}>
       <body className="min-h-screen flex flex-col bg-white text-[#2C2C2D]">
         <AppProvider>
           <Navbar />
           <main className="flex-1 w-full">{children}</main>
           <footer className="border-t border-[#F0F1F1] bg-[#FAFAFB] py-8 mt-14">
             <div className="max-w-[1240px] mx-auto px-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#73767C]">
-              <div className="space-y-1">
-                <div className="font-bold text-[#2C2C2D]">
-                  Nivaar — Trust-First Electronics Marketplace
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2.5 font-bold text-[#2C2C2D]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/brand/nivaar-logo.png"
+                    alt="nivaar"
+                    width={740}
+                    height={174}
+                    className="h-5 w-auto object-contain"
+                  />
+                  <span className="text-[#73767C] font-medium">
+                    — Trust-First Electronics Marketplace
+                  </span>
                 </div>
                 <div>
                   Delhi · Gurugram · Noida · Greater Noida · Faridabad · Ghaziabad

@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, X } from "lucide-react";
+import { X } from "lucide-react";
 import { NCR_CITIES } from "@/lib/constants";
 import type { PublicUserDTO } from "@/lib/types";
 import { ChatDrawer } from "./ChatDrawer";
@@ -241,7 +241,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             {/* Header */}
             <div className="px-5 py-4 border-b border-[#F0F1F1] flex items-center justify-between sticky top-0 bg-white z-10">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#008F6F]" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/brand/nivaar-icon.png"
+                  alt="Nivaar"
+                  width={32}
+                  height={32}
+                  className="w-6 h-6 object-contain"
+                />
                 <h2 className="text-base font-bold text-[#141414]">
                   {authTab === "register"
                     ? "Create End-User Account"

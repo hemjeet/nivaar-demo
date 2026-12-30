@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BadgeCheck, Heart, MessageCircle, ShieldCheck } from "lucide-react";
+import { BadgeCheck, Heart, MessageCircle } from "lucide-react";
 import { CATEGORIES } from "@/lib/constants";
 import { useApp } from "./AppProvider";
 
@@ -14,13 +14,15 @@ export function Navbar() {
     <header className="sticky top-0 z-30 bg-white border-b border-[#F0F1F1]">
       <div className="max-w-[1240px] mx-auto px-4 h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-5 min-w-0">
-          <Link href="/" className="flex items-center gap-2 shrink-0">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center brand-btn">
-              <ShieldCheck className="w-5 h-5" strokeWidth={2.4} />
-            </div>
-            <span className="text-[20px] font-extrabold tracking-tight text-[#141414]">
-              nivaar
-            </span>
+          <Link href="/" className="flex items-center shrink-0" aria-label="Nivaar home">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/brand/nivaar-logo.png"
+              alt="nivaar"
+              width={740}
+              height={174}
+              className="h-[26px] sm:h-[30px] w-auto object-contain"
+            />
           </Link>
 
           <nav className="hidden lg:flex items-center gap-4 text-[14px] font-medium text-[#2C2C2D]">
