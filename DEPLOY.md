@@ -1,6 +1,6 @@
-# Nivaar NCR — Production Deployment Guide
+# Nivaar — Production Deployment Guide
 
-This guide deploys **Nivaar NCR** on a lean, Delhi NCR-ready stack (~₹0 fixed cost during early beta).
+This guide deploys **Nivaar** on a lean, Delhi NCR-ready stack (~₹0 fixed cost during early beta).
 
 ## 1. Database — Supabase (PostgreSQL, Mumbai `ap-south-1`)
 1. Create a Supabase project in **Mumbai (`ap-south-1`)**.

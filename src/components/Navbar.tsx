@@ -21,9 +21,6 @@ export function Navbar() {
             <span className="text-[20px] font-extrabold tracking-tight text-[#141414]">
               nivaar
             </span>
-            <span className="text-xs font-bold px-1.5 py-0.5 rounded brand-pill">
-              NCR
-            </span>
           </Link>
 
           <nav className="hidden lg:flex items-center gap-4 text-[14px] font-medium text-[#2C2C2D]">

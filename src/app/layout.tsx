@@ -4,7 +4,7 @@ import { AppProvider } from "@/components/AppProvider";
 import { Navbar } from "@/components/Navbar";
 
 export const metadata: Metadata = {
-  title: "Nivaar NCR — Verified Pre-Owned Electronics in Delhi NCR",
+  title: "Nivaar — Verified Pre-Owned Electronics in Delhi NCR",
   description:
     "Hyperlocal, trust-first C2C marketplace exclusively for pre-owned electronics across Delhi, Gurugram, Noida, Greater Noida, Faridabad, and Ghaziabad.",
 };
@@ -24,7 +24,7 @@ export default function RootLayout({
             <div className="max-w-[1240px] mx-auto px-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#73767C]">
               <div className="space-y-1">
                 <div className="font-bold text-[#2C2C2D]">
-                  Nivaar NCR — Trust-First Electronics Marketplace
+                  Nivaar — Trust-First Electronics Marketplace
                 </div>
                 <div>
                   Delhi · Gurugram · Noida · Greater Noida · Faridabad · Ghaziabad

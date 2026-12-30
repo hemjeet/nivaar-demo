@@ -245,7 +245,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 <h2 className="text-base font-bold text-[#141414]">
                   {authTab === "register"
                     ? "Create End-User Account"
-                    : "Log in to Nivaar NCR"}
+                    : "Log in to Nivaar"}
                 </h2>
               </div>
               <button
@@ -485,7 +485,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   )}
 
                   <p className="text-center text-xs text-[#73767C]">
-                    New to Nivaar NCR?{" "}
+                    New to Nivaar?{" "}
                     <button
                       type="button"
                       onClick={() => {

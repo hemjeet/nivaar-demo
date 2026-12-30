@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "Aadhaar verification is required before posting to keep Nivaar NCR spam-free and end-user only.",
+          "Aadhaar verification is required before posting to keep Nivaar spam-free and end-user only.",
         code: "AADHAAR_REQUIRED",
       },
       { status: 403 }

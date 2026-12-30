@@ -32,7 +32,7 @@ export default async function HomePage() {
     <Suspense
       fallback={
         <div className="max-w-[1240px] mx-auto px-4 py-10 text-xs text-[#73767C]">
-          Loading Nivaar NCR marketplace...
+          Loading Nivaar marketplace...
         </div>
       }
     >

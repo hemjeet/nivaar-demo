@@ -1,4 +1,4 @@
-# Nivaar NCR
+# Nivaar
 
 Hyperlocal, trust-first C2C marketplace exclusively for buying and selling pre-owned electronics across **Delhi NCR** (Delhi, Gurugram, Noida, Greater Noida, Faridabad, and Ghaziabad).
 
