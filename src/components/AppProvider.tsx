@@ -58,8 +58,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loginMode, setLoginMode] = useState<"password" | "otp">("password");
   const [identifier, setIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
-  const [loginPhone, setLoginPhone] = useState("9876543210");
-  const [loginOtp, setLoginOtp] = useState("123456");
+  const [otpProvider, setOtpProvider] = useState<"msg91" | "2factor" | "demo">("demo");
+  const [loginPhone, setLoginPhone] = useState("");
+  const [loginOtp, setLoginOtp] = useState("");
+  const [loginSessionId, setLoginSessionId] = useState<string | undefined>(undefined);
+  const [loginOtpSent, setLoginOtpSent] = useState(false);
+  const [loginOtpMsg, setLoginOtpMsg] = useState("");
 
   // Register tab state
   const [regName, setRegName] = useState("");
@@ -68,8 +72,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regCity, setRegCity] = useState<(typeof NCR_CITIES)[number]>("Delhi");
-  const [regOtp, setRegOtp] = useState("123456");
+  const [regOtp, setRegOtp] = useState("");
+  const [regSessionId, setRegSessionId] = useState<string | undefined>(undefined);
+  const [regOtpSent, setRegOtpSent] = useState(false);
+  const [regOtpMsg, setRegOtpMsg] = useState("");
   const [regEndUser, setRegEndUser] = useState(false);
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -95,7 +104,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshUser();
+    fetch("/api/auth/providers", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.otpProvider) setOtpProvider(d.otpProvider);
+      })
+      .catch(() => {});
   }, [refreshUser]);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const t = setTimeout(() => setOtpCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [otpCooldown]);
+
+  const sendOtpFor = async (target: "login" | "register") => {
+    const phone = target === "login" ? loginPhone : regPhone;
+    setSendingOtp(true);
+    setAuthError("");
+    try {
+      const res = await fetch("/api/auth/otp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || "Could not send OTP");
+        return;
+      }
+      setOtpCooldown(30);
+      if (target === "login") {
+        setLoginSessionId(data.sessionId);
+        setLoginOtpSent(true);
+        setLoginOtpMsg(data.message);
+        if (data.mode === "demo") setLoginOtp("123456");
+      } else {
+        setRegSessionId(data.sessionId);
+        setRegOtpSent(true);
+        setRegOtpMsg(data.message);
+        if (data.mode === "demo") setRegOtp("123456");
+      }
+      showToast(data.mode === "demo" ? "Demo OTP ready: 123456" : "SMS OTP sent!");
+    } finally {
+      setSendingOtp(false);
+    }
+  };
 
   const openAuthModal = useCallback((tab: AuthTab = "login") => {
     setAuthError("");
@@ -162,7 +216,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/auth/otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: loginPhone, otp: loginOtp }),
+        body: JSON.stringify({
+          phone: loginPhone,
+          otp: loginOtp,
+          sessionId: loginSessionId,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -193,6 +251,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           password: regPassword,
           city: regCity,
           otp: regOtp,
+          sessionId: regSessionId,
           endUserOnly: regEndUser,
         }),
       });
@@ -344,16 +403,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">Mobile (+91) *</span>
-                      <input
-                        required
-                        value={regPhone}
-                        onChange={(e) => setRegPhone(e.target.value)}
-                        placeholder="10-digit number"
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
-                      />
-                    </label>
-                    <label className="space-y-1 block">
                       <span className="font-semibold text-[#2C2C2D]">NCR City *</span>
                       <select
                         value={regCity}
@@ -367,18 +416,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                         ))}
                       </select>
                     </label>
+                    <label className="space-y-1 block">
+                      <span className="font-semibold text-[#2C2C2D]">Email (optional)</span>
+                      <input
+                        type="email"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        placeholder="priya@example.com"
+                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
+                      />
+                    </label>
                   </div>
 
                   <label className="space-y-1 block">
-                    <span className="font-semibold text-[#2C2C2D]">Email (optional)</span>
-                    <input
-                      type="email"
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      placeholder="priya@example.com"
-                      className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
-                    />
+                    <span className="font-semibold text-[#2C2C2D]">
+                      Mobile (+91) *{" "}
+                      <span className="text-[#73767C] font-normal">
+                        ({otpProvider === "demo" ? "Demo OTP" : `Live ${otpProvider}`})
+                      </span>
+                    </span>
+                    <div className="flex gap-2">
+                      <input
+                        required
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(e.target.value)}
+                        placeholder="10-digit number"
+                        className="flex-1 px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
+                      />
+                      <button
+                        type="button"
+                        disabled={sendingOtp || otpCooldown > 0}
+                        onClick={() => sendOtpFor("register")}
+                        className="brand-outline px-3 py-2 rounded-md font-bold whitespace-nowrap disabled:opacity-50"
+                      >
+                        {sendingOtp
+                          ? "Sending..."
+                          : otpCooldown > 0
+                            ? `${otpCooldown}s`
+                            : regOtpSent
+                              ? "Resend"
+                              : "Send OTP"}
+                      </button>
+                    </div>
                   </label>
+
+                  {regOtpMsg && (
+                    <div className="px-3 py-2 rounded-md bg-[#EAF8F4] text-[#00664F] font-medium">
+                      {regOtpMsg}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <label className="space-y-1 block">
@@ -395,13 +481,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     </label>
                     <label className="space-y-1 block">
                       <span className="font-semibold text-[#2C2C2D]">
-                        OTP (<code className="text-[#008F6F]">123456</code>)
+                        OTP *{" "}
+                        {otpProvider === "demo" && (
+                          <code className="text-[#008F6F]">(123456)</code>
+                        )}
                       </span>
                       <input
                         required
                         value={regOtp}
                         onChange={(e) => setRegOtp(e.target.value)}
                         maxLength={6}
+                        placeholder="6-digit OTP"
                         className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] font-mono tracking-widest focus:outline-none focus:border-[#008F6F]"
                       />
                     </label>
@@ -516,27 +606,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     </form>
                   ) : (
                     <form onSubmit={handleOtpLogin} className="space-y-3 text-xs">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <label className="space-y-1 block">
-                          <span className="font-semibold text-[#2C2C2D]">Mobile (+91)</span>
+                      <label className="space-y-1 block">
+                        <span className="font-semibold text-[#2C2C2D]">
+                          Mobile (+91){" "}
+                          <span className="text-[#73767C] font-normal">
+                            ({otpProvider === "demo" ? "Demo mode" : `Live ${otpProvider}`})
+                          </span>
+                        </span>
+                        <div className="flex gap-2">
                           <input
+                            required
                             value={loginPhone}
                             onChange={(e) => setLoginPhone(e.target.value)}
-                            className="w-full px-3 py-2 rounded-md border border-[#D7D9DB]"
+                            placeholder="10-digit number"
+                            className="flex-1 px-3 py-2 rounded-md border border-[#D7D9DB]"
                           />
-                        </label>
+                          <button
+                            type="button"
+                            disabled={sendingOtp || otpCooldown > 0}
+                            onClick={() => sendOtpFor("login")}
+                            className="brand-outline px-3 py-2 rounded-md font-bold whitespace-nowrap disabled:opacity-50"
+                          >
+                            {sendingOtp
+                              ? "Sending..."
+                              : otpCooldown > 0
+                                ? `${otpCooldown}s`
+                                : loginOtpSent
+                                  ? "Resend"
+                                  : "Send OTP"}
+                          </button>
+                        </div>
+                      </label>
+                      {loginOtpMsg && (
+                        <div className="px-3 py-2 rounded-md bg-[#EAF8F4] text-[#00664F] font-medium">
+                          {loginOtpMsg}
+                        </div>
+                      )}
+                      {loginOtpSent && (
                         <label className="space-y-1 block">
                           <span className="font-semibold text-[#2C2C2D]">
-                            OTP (<code className="text-[#008F6F]">123456</code>)
+                            Enter 6-digit OTP{" "}
+                            {otpProvider === "demo" && (
+                              <code className="text-[#008F6F]">(123456)</code>
+                            )}
                           </span>
                           <input
+                            required
                             value={loginOtp}
                             onChange={(e) => setLoginOtp(e.target.value)}
                             maxLength={6}
+                            placeholder="6-digit OTP"
                             className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] font-mono tracking-widest"
                           />
                         </label>
-                      </div>
+                      )}
                       {authError && (
                         <p className="text-xs font-medium text-rose-600 bg-rose-50 px-3 py-2 rounded-md">
                           {authError}
@@ -544,7 +667,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                       )}
                       <button
                         type="submit"
-                        disabled={submitting}
+                        disabled={submitting || !loginOtpSent}
                         className="w-full brand-btn py-2.5 rounded-md text-xs font-bold"
                       >
                         {submitting ? "Verifying..." : "Verify OTP & Log in"}

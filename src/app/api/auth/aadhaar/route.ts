@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, authUserSelect } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { aadhaarVerifySchema } from "@/lib/validators";
+import { verifyAadhaarOkycOtp } from "@/lib/aadhaarProvider";
 import { hashAadhaar } from "@/lib/password";
 import { checkRateLimit } from "@/lib/rateLimit";
 
@@ -28,17 +29,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (parsed.data.otp !== "123456") {
-    return NextResponse.json(
-      { error: "Invalid UIDAI OTP. For local MVP demo use 123456." },
-      { status: 400 }
-    );
-  }
-
   const last4 = parsed.data.aadhaarNumber.slice(-4);
   const aadhaarHash = hashAadhaar(parsed.data.aadhaarNumber);
 
-  // One Aadhaar = One Account (stops banned dealers from creating duplicate accounts)
+  // Check uniqueness before updating
   const existing = await prisma.user.findUnique({
     where: { aadhaarHash },
     select: { id: true },
@@ -54,6 +48,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const check = await verifyAadhaarOkycOtp({
+    refId: parsed.data.refId,
+    otp: parsed.data.otp,
+  });
+  if (!check.ok) {
+    return NextResponse.json(
+      { error: check.message || "Invalid or expired Aadhaar OTP." },
+      { status: 400 }
+    );
+  }
+
   const updated = await prisma.user.update({
     where: { id: user.id },
     data: {
@@ -62,9 +67,10 @@ export async function POST(req: NextRequest) {
       aadhaarLast4: last4,
       aadhaarHash,
       aadhaarVerifiedAt: new Date(),
+      ...(check.verifiedName && !user.name ? { name: check.verifiedName } : {}),
     },
     select: authUserSelect,
   });
 
-  return NextResponse.json({ user: updated });
+  return NextResponse.json({ user: updated, provider: check.mode });
 }

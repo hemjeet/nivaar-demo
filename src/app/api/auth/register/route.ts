@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { setSessionCookie, authUserSelect } from "@/lib/auth";
 import { registerSchema } from "@/lib/validators";
+import { verifyMobileOtp } from "@/lib/otpProvider";
 import { hashPassword } from "@/lib/password";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { getInitials } from "@/lib/constants";
@@ -25,14 +26,19 @@ export async function POST(req: NextRequest) {
   }
 
   const d = parsed.data;
-  if (d.otp !== "123456") {
+  const check = await verifyMobileOtp({
+    phone: d.phone,
+    otp: d.otp,
+    sessionId: d.sessionId,
+  });
+  if (!check.ok) {
     return NextResponse.json(
-      { error: "Invalid mobile OTP. Use demo code 123456." },
+      { error: check.message || "Invalid mobile OTP." },
       { status: 400 }
     );
   }
 
-  const normalizedPhone = d.phone.replace(/^\+91/, "").slice(-10);
+  const normalizedPhone = d.phone.replace(/\D/g, "").slice(-10);
   const cleanEmail = d.email ? d.email.toLowerCase() : null;
 
   const existing = await prisma.user.findFirst({
@@ -84,5 +90,5 @@ export async function POST(req: NextRequest) {
   });
 
   await setSessionCookie({ userId: user.id, username: user.username });
-  return NextResponse.json({ user }, { status: 201 });
+  return NextResponse.json({ user, provider: check.mode }, { status: 201 });
 }

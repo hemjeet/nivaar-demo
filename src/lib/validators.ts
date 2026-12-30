@@ -49,7 +49,8 @@ export const otpLoginSchema = z.object({
     .string()
     .trim()
     .regex(/^\+?[0-9]{10,13}$/, "Enter a valid 10-digit Indian mobile number"),
-  otp: z.string().trim().length(6, "Enter the 6-digit demo OTP (123456)"),
+  otp: z.string().trim().length(6, "Enter the 6-digit OTP"),
+  sessionId: z.string().trim().optional(),
   name: z.string().trim().min(2).max(60).optional(),
   city: z.enum(NCR_CITIES).optional(),
 });
@@ -76,7 +77,8 @@ export const registerSchema = z.object({
     .min(6, "Password must be at least 6 characters")
     .max(72),
   city: z.enum(NCR_CITIES),
-  otp: z.string().trim().length(6, "Enter the 6-digit demo OTP (123456)"),
+  otp: z.string().trim().length(6, "Enter the 6-digit OTP"),
+  sessionId: z.string().trim().optional(),
   endUserOnly: z.literal(true, {
     errorMap: () => ({
       message: "Confirm you are registering as an individual end-user, not a dealer.",
@@ -95,7 +97,8 @@ export const aadhaarVerifySchema = z.object({
     .trim()
     .transform((s) => s.replace(/\s|-/g, ""))
     .refine((s) => /^\d{12}$/.test(s), "Enter a valid 12-digit Aadhaar number (demo only — only last 4 digits are stored)"),
-  otp: z.string().trim().length(6, "Enter the 6-digit demo UIDAI OTP (123456)"),
+  otp: z.string().trim().length(6, "Enter the 6-digit UIDAI OTP"),
+  refId: z.string().trim().optional(),
   consent: z.literal(true, {
     errorMap: () => ({ message: "Consent is required for masked Aadhaar verification" }),
   }),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, Lock, ShieldCheck } from "lucide-react";
@@ -10,16 +10,67 @@ export default function VerifyPage() {
   const router = useRouter();
   const { user, authLoading, openAuthModal, refreshUser, showToast } = useApp();
 
-  const [aadhaarNumber, setAadhaarNumber] = useState("4821 9034 6172");
-  const [otp, setOtp] = useState("123456");
+  const [providerMode, setProviderMode] = useState<"cashfree" | "demo">("demo");
+  const [aadhaarNumber, setAadhaarNumber] = useState("");
+  const [otp, setOtp] = useState("");
+  const [refId, setRefId] = useState<string | undefined>(undefined);
+  const [otpSent, setOtpSent] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
+  const [cooldown, setCooldown] = useState(0);
   const [consent, setConsent] = useState(true);
+  const [sendingOtp, setSendingOtp] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch("/api/auth/providers", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.aadhaarProvider) setProviderMode(d.aadhaarProvider);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const handleSendOtp = async () => {
+    if (!user) {
+      openAuthModal("login");
+      return;
+    }
+    setSendingOtp(true);
+    setError("");
+    setStatusMsg("");
+    try {
+      const res = await fetch("/api/auth/aadhaar/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ aadhaarNumber, consent }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not send Aadhaar OTP");
+        return;
+      }
+      setRefId(data.refId);
+      setOtpSent(true);
+      setCooldown(30);
+      setStatusMsg(data.message);
+      if (data.mode === "demo") setOtp("123456");
+      showToast(data.mode === "demo" ? "Demo OTP ready: 123456" : "UIDAI OTP sent!");
+    } finally {
+      setSendingOtp(false);
+    }
+  };
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
-      openAuthModal();
+      openAuthModal("login");
       return;
     }
     setSubmitting(true);
@@ -28,7 +79,7 @@ export default function VerifyPage() {
       const res = await fetch("/api/auth/aadhaar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ aadhaarNumber, otp, consent }),
+        body: JSON.stringify({ aadhaarNumber, otp, refId, consent }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -36,7 +87,7 @@ export default function VerifyPage() {
         return;
       }
       await refreshUser();
-      showToast("Aadhaar verified! You can now post & message.");
+      showToast("Aadhaar verified! Posting & chat unlocked.");
       router.push("/dashboard");
     } finally {
       setSubmitting(false);
@@ -57,12 +108,23 @@ export default function VerifyPage() {
         <div className="w-12 h-12 rounded-2xl bg-[#EAF8F4] text-[#008F6F] flex items-center justify-center mx-auto">
           <ShieldCheck className="w-7 h-7" />
         </div>
-        <h1 className="text-2xl font-bold text-[#141414]">
-          Aadhaar Verification (End-User Only)
-        </h1>
+        <div className="flex items-center justify-center gap-2">
+          <h1 className="text-2xl font-bold text-[#141414]">
+            Aadhaar Verification
+          </h1>
+          <span
+            className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+              providerMode === "cashfree"
+                ? "brand-pill"
+                : "bg-amber-100 text-amber-900"
+            }`}
+          >
+            {providerMode === "cashfree" ? "Live OKYC" : "Demo Mode"}
+          </span>
+        </div>
         <p className="text-xs text-[#57585A] max-w-sm mx-auto">
-          To eliminate spam, scam bots, and commercial dealers across Delhi NCR,
-          Nivaar requires Aadhaar-verified identities before posting or chatting.
+          To eliminate spam, scam bots, and dealers across Delhi NCR, Nivaar
+          requires one Aadhaar-verified identity per end-user account.
         </p>
       </div>
 
@@ -70,10 +132,10 @@ export default function VerifyPage() {
         <div className="rounded-xl border border-[#E5E7EB] p-6 bg-white text-center space-y-3">
           <p className="text-xs text-[#57585A]">Sign in first to verify your account.</p>
           <button
-            onClick={() => openAuthModal()}
+            onClick={() => openAuthModal("login")}
             className="brand-btn px-5 py-2.5 rounded-md text-xs font-bold"
           >
-            Sign in
+            Log in
           </button>
         </div>
       ) : user.aadhaarVerified ? (
@@ -108,36 +170,39 @@ export default function VerifyPage() {
           <div className="p-3 rounded-lg bg-[#F5F6F8] flex items-start gap-2.5 text-[#57585A]">
             <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[#008F6F]" />
             <span>
-              <strong>MVP Privacy Notice:</strong> This is a local DigiLocker/UIDAI
-              simulation. Enter any 12-digit number with OTP{" "}
-              <code className="font-bold text-[#00664F]">123456</code>. Only the{" "}
-              <strong>last 4 digits</strong> are saved — raw Aadhaar numbers are
-              never stored.
+              <strong>Privacy-First:</strong> Only the{" "}
+              <strong>last 4 digits</strong> and a salted one-way hash (to block
+              duplicate dealer accounts) are saved. Raw 12-digit Aadhaar numbers
+              are never stored.
             </span>
           </div>
 
           <label className="space-y-1 block">
             <span className="font-bold text-[#2C2C2D]">
-              12-digit Aadhaar Number (Demo)
+              12-digit Aadhaar Number
             </span>
-            <input
-              value={aadhaarNumber}
-              onChange={(e) => setAadhaarNumber(e.target.value)}
-              placeholder="XXXX XXXX XXXX"
-              className="w-full px-3.5 py-2.5 rounded-md border border-[#D7D9DB] font-mono text-sm tracking-wider focus:outline-none focus:border-[#008F6F]"
-            />
-          </label>
-
-          <label className="space-y-1 block">
-            <span className="font-bold text-[#2C2C2D]">
-              UIDAI OTP (use <code className="text-[#008F6F]">123456</code>)
-            </span>
-            <input
-              value={otp}
-              onChange={(e) => setOtp(e.target.value)}
-              maxLength={6}
-              className="w-full px-3.5 py-2.5 rounded-md border border-[#D7D9DB] font-mono text-sm tracking-widest focus:outline-none focus:border-[#008F6F]"
-            />
+            <div className="flex gap-2">
+              <input
+                value={aadhaarNumber}
+                onChange={(e) => setAadhaarNumber(e.target.value)}
+                placeholder="XXXX XXXX XXXX"
+                className="flex-1 px-3.5 py-2.5 rounded-md border border-[#D7D9DB] font-mono text-sm tracking-wider focus:outline-none focus:border-[#008F6F]"
+              />
+              <button
+                type="button"
+                disabled={sendingOtp || cooldown > 0}
+                onClick={handleSendOtp}
+                className="brand-outline px-3.5 py-2.5 rounded-md text-xs font-bold whitespace-nowrap disabled:opacity-50"
+              >
+                {sendingOtp
+                  ? "Sending..."
+                  : cooldown > 0
+                    ? `Resend (${cooldown}s)`
+                    : otpSent
+                      ? "Resend OTP"
+                      : "Send OTP"}
+              </button>
+            </div>
           </label>
 
           <label className="flex items-start gap-2 cursor-pointer text-[#2C2C2D]">
@@ -148,10 +213,35 @@ export default function VerifyPage() {
               className="mt-0.5"
             />
             <span>
-              I consent to masked Aadhaar verification and confirm I am an individual
-              end-user, not a dealer, shop, or broker.
+              I consent to masked Aadhaar OKYC verification and confirm I am an
+              individual end-user — not a dealer or shop.
             </span>
           </label>
+
+          {statusMsg && (
+            <div className="p-2.5 rounded-md bg-[#EAF8F4] text-[#00664F] font-medium">
+              {statusMsg}
+            </div>
+          )}
+
+          {otpSent && (
+            <label className="space-y-1 block">
+              <span className="font-bold text-[#2C2C2D]">
+                Enter 6-digit UIDAI OTP{" "}
+                {providerMode === "demo" && (
+                  <code className="text-[#008F6F]">(123456)</code>
+                )}
+              </span>
+              <input
+                required
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                maxLength={6}
+                placeholder="6-digit OTP"
+                className="w-full px-3.5 py-2.5 rounded-md border border-[#D7D9DB] font-mono text-sm tracking-widest focus:outline-none focus:border-[#008F6F]"
+              />
+            </label>
+          )}
 
           {error && (
             <div className="p-2.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 font-medium">
@@ -161,7 +251,7 @@ export default function VerifyPage() {
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || !otpSent}
             className="w-full brand-btn py-2.5 rounded-md text-sm font-bold"
           >
             {submitting ? "Verifying..." : "Verify Aadhaar & Unlock Posting"}
