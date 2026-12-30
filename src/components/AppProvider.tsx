@@ -3,6 +3,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ShieldCheck, X } from "lucide-react";
+import type { ConfirmationResult } from "firebase/auth";
+import {
+  confirmFirebasePhoneOtp,
+  sendFirebasePhoneOtp,
+} from "@/lib/firebaseClient";
 import { NCR_CITIES } from "@/lib/constants";
 import type { PublicUserDTO } from "@/lib/types";
 import { ChatDrawer } from "./ChatDrawer";
@@ -58,7 +63,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loginMode, setLoginMode] = useState<"password" | "otp">("password");
   const [identifier, setIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
-  const [otpProvider, setOtpProvider] = useState<"msg91" | "2factor" | "demo">("demo");
+  const [otpProvider, setOtpProvider] = useState<"firebase" | "msg91" | "2factor" | "demo">("demo");
+  const [firebaseConfirmLogin, setFirebaseConfirmLogin] = useState<ConfirmationResult | null>(null);
+  const [firebaseConfirmReg, setFirebaseConfirmReg] = useState<ConfirmationResult | null>(null);
   const [loginPhone, setLoginPhone] = useState("");
   const [loginOtp, setLoginOtp] = useState("");
   const [loginSessionId, setLoginSessionId] = useState<string | undefined>(undefined);
@@ -123,6 +130,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSendingOtp(true);
     setAuthError("");
     try {
+      // Live Firebase Phone Auth (no TRAI DLT paperwork required!)
+      if (otpProvider === "firebase") {
+        const confirmation = await sendFirebasePhoneOtp(
+          phone,
+          "firebase-recaptcha-container"
+        );
+        setOtpCooldown(30);
+        if (target === "login") {
+          setFirebaseConfirmLogin(confirmation);
+          setLoginOtpSent(true);
+          setLoginOtpMsg(`SMS OTP sent via Firebase to +91 ${phone.replace(/\D/g, "").slice(-10)}.`);
+        } else {
+          setFirebaseConfirmReg(confirmation);
+          setRegOtpSent(true);
+          setRegOtpMsg(`SMS OTP sent via Firebase to +91 ${phone.replace(/\D/g, "").slice(-10)}.`);
+        }
+        showToast("SMS OTP sent!");
+        return;
+      }
+
       const res = await fetch("/api/auth/otp/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -146,6 +173,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (data.mode === "demo") setRegOtp("123456");
       }
       showToast(data.mode === "demo" ? "Demo OTP ready: 123456" : "SMS OTP sent!");
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Could not send OTP");
     } finally {
       setSendingOtp(false);
     }
@@ -213,6 +242,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSubmitting(true);
     setAuthError("");
     try {
+      if (otpProvider === "firebase") {
+        if (!firebaseConfirmLogin) {
+          setAuthError("Please click Send OTP first.");
+          return;
+        }
+        const idToken = await confirmFirebasePhoneOtp(firebaseConfirmLogin, loginOtp);
+        const res = await fetch("/api/auth/firebase", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ idToken, mode: "login" }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setAuthError(data.error || "Firebase verification failed");
+          return;
+        }
+        setUser(data.user);
+        setAuthOpen(false);
+        showToast("Phone verified & signed in!");
+        return;
+      }
+
       const res = await fetch("/api/auth/otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -230,6 +281,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUser(data.user);
       setAuthOpen(false);
       showToast("Phone verified & signed in!");
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Invalid OTP");
     } finally {
       setSubmitting(false);
     }
@@ -240,6 +293,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSubmitting(true);
     setAuthError("");
     try {
+      if (otpProvider === "firebase") {
+        if (!firebaseConfirmReg) {
+          setAuthError("Please click Send OTP first.");
+          return;
+        }
+        const idToken = await confirmFirebasePhoneOtp(firebaseConfirmReg, regOtp);
+        const res = await fetch("/api/auth/firebase", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            idToken,
+            mode: "register",
+            name: regName,
+            username: regUsername,
+            email: regEmail,
+            password: regPassword,
+            city: regCity,
+            endUserOnly: regEndUser,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setAuthError(data.error || "Could not create account");
+          return;
+        }
+        setUser(data.user);
+        setAuthOpen(false);
+        showToast("Account created! Complete Aadhaar verification to post.");
+        router.push("/verify");
+        return;
+      }
+
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -264,6 +349,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAuthOpen(false);
       showToast("Account created! Complete Aadhaar verification to post.");
       router.push("/verify");
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "OTP verification failed");
     } finally {
       setSubmitting(false);
     }
@@ -720,6 +807,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         initialThreadId={chatThreadId}
         onClose={closeChatDrawer}
       />
+
+      {/* Invisible reCAPTCHA mount point for Firebase Phone Auth */}
+      <div id="firebase-recaptcha-container" />
 
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-[#141414] text-white text-xs font-medium px-4 py-2.5 rounded-md shadow-xl flex items-center gap-2">
