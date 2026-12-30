@@ -1,0 +1,132 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
+import { safeParsePhotos } from "@/lib/constants";
+import { serializeMessage } from "@/lib/serializers";
+
+export async function GET() {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  }
+
+  const threads = await prisma.chatThread.findMany({
+    where: { OR: [{ buyerId: user.id }, { sellerId: user.id }] },
+    orderBy: { updatedAt: "desc" },
+    include: {
+      listing: {
+        select: {
+          id: true,
+          title: true,
+          priceInr: true,
+          city: true,
+          meetupZone: true,
+          photosJson: true,
+          status: true,
+        },
+      },
+      buyer: {
+        select: {
+          id: true,
+          name: true,
+          username: true,
+          avatarInitials: true,
+          idVerified: true,
+          aadhaarVerified: true,
+          responseRate: true,
+        },
+      },
+      seller: {
+        select: {
+          id: true,
+          name: true,
+          username: true,
+          avatarInitials: true,
+          idVerified: true,
+          aadhaarVerified: true,
+          responseRate: true,
+        },
+      },
+      messages: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        include: {
+          sender: { select: { id: true, username: true, avatarInitials: true } },
+        },
+      },
+    },
+  });
+
+  return NextResponse.json({
+    threads: threads.map((t) => ({
+      id: t.id,
+      listingId: t.listingId,
+      buyerId: t.buyerId,
+      sellerId: t.sellerId,
+      updatedAt: t.updatedAt.toISOString(),
+      listing: {
+        id: t.listing.id,
+        title: t.listing.title,
+        priceInr: t.listing.priceInr,
+        city: t.listing.city,
+        meetupZone: t.listing.meetupZone,
+        photos: safeParsePhotos(t.listing.photosJson),
+        status: t.listing.status,
+      },
+      otherUser: t.buyerId === user.id ? t.seller : t.buyer,
+      lastMessage: t.messages[0] ? serializeMessage(t.messages[0]) : null,
+    })),
+  });
+}
+
+const createThreadSchema = z.object({
+  listingId: z.string().min(1),
+});
+
+export async function POST(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Please sign in to chat with the seller" }, { status: 401 });
+  }
+  if (!user.aadhaarVerified) {
+    return NextResponse.json(
+      {
+        error: "Complete Aadhaar verification first to message sellers & keep chats spam-free.",
+        code: "AADHAAR_REQUIRED",
+      },
+      { status: 403 }
+    );
+  }
+
+  const body = await req.json();
+  const parsed = createThreadSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Listing ID is required" }, { status: 400 });
+  }
+
+  const listing = await prisma.listing.findUnique({ where: { id: parsed.data.listingId } });
+  if (!listing) {
+    return NextResponse.json({ error: "Listing not found" }, { status: 404 });
+  }
+  if (listing.sellerId === user.id) {
+    return NextResponse.json({ error: "You cannot start a buyer chat on your own listing" }, { status: 400 });
+  }
+
+  const thread = await prisma.chatThread.upsert({
+    where: {
+      listingId_buyerId: {
+        listingId: listing.id,
+        buyerId: user.id,
+      },
+    },
+    update: {},
+    create: {
+      listingId: listing.id,
+      buyerId: user.id,
+      sellerId: listing.sellerId,
+    },
+  });
+
+  return NextResponse.json({ threadId: thread.id });
+}

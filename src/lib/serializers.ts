@@ -1,0 +1,105 @@
+import { safeParsePhotos } from "./constants";
+import { safeParseCategorySpecs } from "./categorySpecs";
+import type { ListingDTO, MessageDTO } from "./types";
+
+export const publicUserSelect = {
+  id: true,
+  name: true,
+  username: true,
+  city: true,
+  avatarInitials: true,
+  phoneVerified: true,
+  idVerified: true,
+  aadhaarVerified: true,
+  aadhaarLast4: true,
+  isAdmin: true,
+  accountType: true,
+  responseRate: true,
+  dealsCount: true,
+  rating: true,
+  reviewsCount: true,
+  createdAt: true,
+} as const;
+
+export function serializeListing(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  row: any,
+  savedSet?: Set<string>
+): ListingDTO {
+  let spamFlags: string[] = [];
+  try {
+    const parsed = JSON.parse(row.spamFlagsJson || "[]");
+    if (Array.isArray(parsed)) spamFlags = parsed.map(String);
+  } catch {
+    spamFlags = [];
+  }
+
+  return {
+    id: row.id,
+    sellerId: row.sellerId,
+    seller: {
+      ...row.seller,
+      createdAt: new Date(row.seller.createdAt).toISOString(),
+    },
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    brand: row.brand,
+    model: row.model,
+    storage: row.storage,
+    ram: row.ram,
+    purchaseYear: row.purchaseYear,
+    categorySpecs: safeParseCategorySpecs(row.categorySpecs || "{}"),
+    priceInr: row.priceInr,
+    fairLowInr: row.fairLowInr,
+    fairHighInr: row.fairHighInr,
+    priceVerdict: row.priceVerdict || "FAIR",
+    negotiable: row.negotiable,
+    conditionGrade: row.conditionGrade,
+    batteryHealth: row.batteryHealth,
+    billAvailable: row.billAvailable,
+    billUrl: row.billUrl,
+    boxAvailable: row.boxAvailable,
+    warrantyActive: row.warrantyActive,
+    warrantyNote: row.warrantyNote,
+    imeiMasked: row.imeiMasked,
+    imeiChecked: row.imeiChecked,
+    screenCondition: row.screenCondition,
+    bodyCondition: row.bodyCondition,
+    portsOk: row.portsOk,
+    previousRepairs: row.previousRepairs,
+    defectsNote: row.defectsNote,
+    endUserDeclared: row.endUserDeclared ?? true,
+    city: row.city,
+    locality: row.locality,
+    meetupZone: row.meetupZone,
+    photos: safeParsePhotos(row.photosJson),
+    status: row.status,
+    approvalStatus: row.approvalStatus || "APPROVED",
+    moderationNote: row.moderationNote || "",
+    dealerFlagScore: row.dealerFlagScore || 0,
+    spamFlags,
+    viewsCount: row.viewsCount,
+    likesCount: row._count?.savedBy ?? 0,
+    reportsCount: row._count?.reports ?? 0,
+    isSaved: savedSet ? savedSet.has(row.id) : false,
+    bumpedAt: new Date(row.bumpedAt).toISOString(),
+    createdAt: new Date(row.createdAt).toISOString(),
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function serializeMessage(m: any): MessageDTO {
+  return {
+    id: m.id,
+    threadId: m.threadId,
+    senderId: m.senderId,
+    sender: m.sender,
+    body: m.body,
+    kind: m.kind,
+    offerAmountInr: m.offerAmountInr,
+    offerStatus: m.offerStatus,
+    scamFlagged: m.scamFlagged,
+    createdAt: new Date(m.createdAt).toISOString(),
+  };
+}

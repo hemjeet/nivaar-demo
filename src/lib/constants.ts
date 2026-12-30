@@ -1,0 +1,167 @@
+export const NCR_CITIES = [
+  "Delhi",
+  "Gurugram",
+  "Noida",
+  "Greater Noida",
+  "Faridabad",
+  "Ghaziabad",
+] as const;
+
+export type NCRCity = (typeof NCR_CITIES)[number];
+
+export const CATEGORIES = [
+  { id: "phones", label: "Smartphones & Tablets", shortLabel: "Phones", bg: "#EAF8F4" },
+  { id: "laptops", label: "Laptops & MacBooks", shortLabel: "Laptops", bg: "#EEF2FF" },
+  { id: "pc", label: "PC Parts & Monitors", shortLabel: "PC Parts", bg: "#FEF3C7" },
+  { id: "audio", label: "Audio & Wearables", shortLabel: "Audio", bg: "#FCE7F3" },
+  { id: "cameras", label: "Cameras & Lenses", shortLabel: "Cameras", bg: "#E0F2FE" },
+  { id: "gaming", label: "Gaming Consoles", shortLabel: "Gaming", bg: "#EDE9FE" },
+] as const;
+
+export type CategoryId = (typeof CATEGORIES)[number]["id"];
+
+export const CATEGORY_LABEL_MAP: Record<string, string> = Object.fromEntries(
+  CATEGORIES.map((c) => [c.id, c.label])
+);
+
+export const CATEGORY_SHORT_MAP: Record<string, string> = Object.fromEntries(
+  CATEGORIES.map((c) => [c.id, c.shortLabel])
+);
+
+export const MEETUP_ZONES: Record<string, string[]> = {
+  Delhi: [
+    "Connaught Place (Block B)",
+    "Select Citywalk, Saket",
+    "Pacific Mall, Subhash Nagar",
+    "Nehru Place Metro Gate 1",
+    "Hauz Khas Metro Concourse",
+  ],
+  Gurugram: [
+    "DLF Cyber Hub Atrium",
+    "Ambience Mall Food Court",
+    "MG Road Metro Gate 3",
+    "HUDA City Centre Plaza",
+    "Galleria Market, DLF Phase 4",
+  ],
+  Noida: [
+    "Sector 18 Metro Gate 2",
+    "DLF Mall of India, Sec 18",
+    "Botanical Garden Metro Hub",
+    "Logix City Centre, Sec 32",
+  ],
+  "Greater Noida": [
+    "Pari Chowk Metro Concourse",
+    "Grand Venice Mall Atrium",
+    "Alpha 1 Metro Gate 1",
+    "Gaur City Mall, Noida Ext",
+  ],
+  Faridabad: [
+    "Crown Interiorz Mall, Sec 35",
+    "EF3 Mall, Sector 20A",
+    "Bata Chowk Metro Gate 2",
+    "World Street, Sector 79",
+  ],
+  Ghaziabad: [
+    "Shipra Mall, Indirapuram",
+    "Vaishali Metro Station Plaza",
+    "Pacific Mall, Kaushambi",
+    "Gaur Central Mall, RDC",
+  ],
+};
+
+export const CONDITION_GRADES = ["Like New", "Good", "Fair"] as const;
+
+export const QUICK_CHAT_MESSAGES = [
+  "Is the original bill available?",
+  "Can we meet at the nearest Metro station?",
+  "Is the battery health screenshot available?",
+  "Is this still available for inspection today?",
+];
+
+export const SCAM_REGEX =
+  /(qr\s*code|scan\s*qr|advance\s*(payment|token|booking)?|pay\s*first|upi\s*pin|send\s*token|courier\s*boy|olx\s*pay|receive\s*money)/i;
+
+export function detectScamKeyword(text: string): boolean {
+  return SCAM_REGEX.test(text);
+}
+
+export function formatINR(amount: number): string {
+  return "₹" + Math.round(amount).toLocaleString("en-IN");
+}
+
+export function timeAgo(iso: string | Date): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return "Just now";
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  const mo = Math.floor(d / 30);
+  return `${mo}mo ago`;
+}
+
+export function computeFairPriceBand(input: {
+  category: string;
+  purchaseYear: number;
+  batteryHealth?: number | null;
+  billAvailable: boolean;
+  warrantyActive: boolean;
+  conditionGrade: string;
+  previousRepairs: boolean;
+}): { low: number; high: number } {
+  const baseByCat: Record<string, number> = {
+    phones: 52000,
+    laptops: 64000,
+    pc: 39000,
+    audio: 24000,
+    cameras: 60000,
+    gaming: 42000,
+  };
+  const base = baseByCat[input.category] ?? 35000;
+  const ageYears = Math.max(0, Math.min(6, new Date().getFullYear() - input.purchaseYear));
+  const ageFactor = Math.max(0.55, 1 - ageYears * 0.12);
+  const condFactor =
+    input.conditionGrade === "Like New" ? 1.08 : input.conditionGrade === "Good" ? 0.96 : 0.82;
+  const billFactor = input.billAvailable ? 1.06 : 0.92;
+  const warrantyFactor = input.warrantyActive ? 1.06 : 1.0;
+  const batteryFactor =
+    typeof input.batteryHealth === "number"
+      ? input.batteryHealth >= 92
+        ? 1.05
+        : input.batteryHealth >= 84
+          ? 0.98
+          : 0.9
+      : 1.0;
+  const repairFactor = input.previousRepairs ? 0.9 : 1.0;
+
+  const mid =
+    Math.round(
+      (base * ageFactor * condFactor * billFactor * warrantyFactor * batteryFactor * repairFactor) /
+        500
+    ) * 500;
+  return {
+    low: Math.max(3000, Math.round((mid * 0.9) / 500) * 500),
+    high: Math.max(5000, Math.round((mid * 1.1) / 500) * 500),
+  };
+}
+
+export function safeParsePhotos(photosJson: string): string[] {
+  try {
+    const parsed = JSON.parse(photosJson);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((x): x is string => typeof x === "string" && x.length > 0);
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+export function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "SC";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}

@@ -1,0 +1,167 @@
+// Production Supabase PostgreSQL schema for Nivaar NCR.
+// To deploy on Supabase: copy this file over prisma/schema.prisma (or run `npm run db:use:pg`)
+// and set DATABASE_URL (pooled port 6543, ?pgbouncer=true) and DIRECT_URL (port 5432).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id                 String         @id @default(cuid())
+  name               String
+  username           String         @unique
+  phone              String         @unique
+  email              String?        @unique
+  passwordHash       String?
+  city               String         @default("Delhi")
+  avatarInitials     String
+  phoneVerified      Boolean        @default(true)
+  idVerified         Boolean        @default(false)
+  aadhaarVerified    Boolean        @default(false)
+  aadhaarLast4       String?
+  aadhaarHash        String?        @unique
+  aadhaarVerifiedAt  DateTime?
+  isAdmin            Boolean        @default(false)
+  accountType        String         @default("END_USER")
+  responseRate       Int            @default(95)
+  dealsCount         Int            @default(0)
+  rating             Float          @default(4.8)
+  reviewsCount       Int            @default(0)
+  createdAt          DateTime       @default(now())
+
+  listings           Listing[]
+  savedListings      SavedListing[]
+  buyerThreads       ChatThread[]   @relation("BuyerThreads")
+  sellerThreads      ChatThread[]   @relation("SellerThreads")
+  messages           Message[]
+  reports            Report[]
+}
+
+model Listing {
+  id               String         @id @default(cuid())
+  sellerId         String
+  seller           User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  title            String
+  description      String
+  category         String
+  brand            String
+  model            String
+  storage          String
+  ram              String         @default("")
+  purchaseYear     Int
+  categorySpecs    String         @default("{}")
+
+  priceInr         Int
+  fairLowInr       Int
+  fairHighInr      Int
+  priceVerdict     String         @default("FAIR")
+  negotiable       Boolean        @default(true)
+
+  conditionGrade   String
+  batteryHealth    Int?
+  billAvailable    Boolean        @default(false)
+  billUrl          String?
+  boxAvailable     Boolean        @default(false)
+  warrantyActive   Boolean        @default(false)
+  warrantyNote     String         @default("Expired")
+  imeiMasked       String         @default("")
+  imeiChecked      Boolean        @default(false)
+
+  screenCondition  String         @default("Flawless")
+  bodyCondition    String         @default("Clean")
+  portsOk          Boolean        @default(true)
+  previousRepairs  Boolean        @default(false)
+  defectsNote      String         @default("None disclosed")
+  endUserDeclared  Boolean        @default(true)
+
+  city             String
+  locality         String
+  meetupZone       String
+
+  photosJson       String         @default("[]")
+  status           String         @default("ACTIVE")
+  approvalStatus   String         @default("APPROVED")
+  moderationNote   String         @default("")
+  dealerFlagScore  Int            @default(0)
+  spamFlagsJson    String         @default("[]")
+  viewsCount       Int            @default(0)
+  bumpedAt         DateTime       @default(now())
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  savedBy          SavedListing[]
+  threads          ChatThread[]
+  reports          Report[]
+
+  @@index([category])
+  @@index([city])
+  @@index([status])
+  @@index([approvalStatus])
+  @@index([bumpedAt])
+}
+
+model Report {
+  id         String   @id @default(cuid())
+  listingId  String
+  reporterId String
+  reason     String
+  details    String   @default("")
+  status     String   @default("OPEN")
+  createdAt  DateTime @default(now())
+
+  listing    Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  reporter   User     @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([listingId, reporterId])
+}
+
+model SavedListing {
+  userId    String
+  listingId String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@id([userId, listingId])
+}
+
+model ChatThread {
+  id        String    @id @default(cuid())
+  listingId String
+  buyerId   String
+  sellerId  String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  listing   Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  buyer     User      @relation("BuyerThreads", fields: [buyerId], references: [id], onDelete: Cascade)
+  seller    User      @relation("SellerThreads", fields: [sellerId], references: [id], onDelete: Cascade)
+  messages  Message[]
+
+  @@unique([listingId, buyerId])
+}
+
+model Message {
+  id             String     @id @default(cuid())
+  threadId       String
+  senderId       String
+  body           String
+  kind           String     @default("TEXT")
+  offerAmountInr Int?
+  offerStatus    String?
+  scamFlagged    Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+
+  thread         ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender         User       @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}

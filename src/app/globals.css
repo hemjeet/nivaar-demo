@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+:root {
+  --brand: #008f6f;
+  --brand-dark: #007359;
+  --brand-soft: #eaf8f4;
+  --brand-ink: #00664f;
+  --ink: #2c2c2d;
+  --ink-strong: #141414;
+  --ink-muted: #57585a;
+  --ink-soft: #73767c;
+  --surface-muted: #f5f6f8;
+  --hairline: #f0f1f1;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background: #ffffff;
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.brand-btn {
+  background: var(--brand);
+  color: #ffffff;
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+.brand-btn:hover {
+  background: var(--brand-dark);
+}
+.brand-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.brand-outline {
+  border: 1.5px solid var(--brand);
+  color: var(--brand);
+  background: #ffffff;
+  transition: background-color 140ms ease;
+}
+.brand-outline:hover {
+  background: var(--brand-soft);
+}
+
+.brand-pill {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.c-card:hover .c-photo-box {
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+}
+.c-card:hover .c-title {
+  color: var(--brand);
+}
+
+.c-photo-box {
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  position: relative;
+  overflow: hidden;
+  transition: box-shadow 180ms ease;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  accent-color: var(--brand);
+}
+input[type="checkbox"] {
+  accent-color: var(--brand);
+}
+
+@keyframes pulsePin {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.7;
+  }
+  75% {
+    transform: scale(2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+.pulse-pin {
+  animation: pulsePin 2s ease-out infinite;
+}
