@@ -14,8 +14,14 @@ import {
   ShieldCheck,
   Star,
   X,
+  Zap,
 } from "lucide-react";
-import { CATEGORY_LABEL_MAP, formatINR, timeAgo } from "@/lib/constants";
+import {
+  CATEGORY_LABEL_MAP,
+  formatExactTimestamp,
+  formatINR,
+  getListingFreshness,
+} from "@/lib/constants";
 import { getSpecLabel } from "@/lib/categorySpecs";
 import type { ListingDTO } from "@/lib/types";
 import { useApp } from "./AppProvider";
@@ -45,6 +51,7 @@ export function ListingDetailClient({
   const [reporting, setReporting] = useState(false);
 
   const isOwner = user?.id === listing.sellerId;
+  const fresh = getListingFreshness(listing.createdAt, listing.bumpedAt);
   const pct =
     listing.fairHighInr > listing.fairLowInr
       ? Math.min(
@@ -384,7 +391,7 @@ export function ListingDetailClient({
           <div className="rounded-xl border border-[#E5E7EB] p-5 space-y-4 bg-white shadow-sm">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="flex items-baseline gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-2xl font-extrabold text-[#141414] tabular-nums">
                     {formatINR(listing.priceInr)}
                   </span>
@@ -393,11 +400,26 @@ export function ListingDetailClient({
                   >
                     {dealTag.label}
                   </span>
+                  {listing.status === "ACTIVE" && fresh.tier === "flash" && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#b3e464] text-[#124943] text-xs font-extrabold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#124943] fresh-pulse-dot" />
+                      <Zap className="w-3 h-3 fill-[#124943]" strokeWidth={2.2} />
+                      {fresh.ageLabel}
+                    </span>
+                  )}
+                  {listing.status === "ACTIVE" && fresh.tier === "today" && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#124943] text-white text-xs font-semibold">
+                      New · {fresh.ageLabel}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-[#73767C] mt-1">
+                  {listing.conditionGrade} ·{" "}
+                  {listing.negotiable ? "Negotiable" : "Firm price"}
                 </div>
                 <div className="text-xs text-[#73767C] mt-0.5">
-                  {listing.conditionGrade} ·{" "}
-                  {listing.negotiable ? "Negotiable" : "Firm price"} ·{" "}
-                  {timeAgo(listing.bumpedAt)}
+                  Posted {fresh.ageLabel} ({formatExactTimestamp(listing.createdAt)})
+                  {fresh.wasBumped ? ` · Bumped ${fresh.bumpedLabel}` : ""}
                 </div>
               </div>
 

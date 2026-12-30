@@ -102,6 +102,47 @@ export function timeAgo(iso: string | Date): string {
   return `${mo}mo ago`;
 }
 
+export type FreshnessTier = "flash" | "today" | "standard";
+
+/**
+ * Computes listing freshness strictly from `createdAt` so 7-day bumps
+ * cannot fake a "Just dropped" lightning highlight.
+ */
+export function getListingFreshness(
+  createdAt: string | Date,
+  bumpedAt?: string | Date | null
+): {
+  tier: FreshnessTier;
+  ageLabel: string;
+  wasBumped: boolean;
+  bumpedLabel: string;
+} {
+  const createdMs = new Date(createdAt).getTime();
+  const ageMin = Math.max(0, (Date.now() - createdMs) / 60000);
+  const tier: FreshnessTier =
+    ageMin < 60 ? "flash" : ageMin < 24 * 60 ? "today" : "standard";
+
+  const bumpedMs = bumpedAt ? new Date(bumpedAt).getTime() : createdMs;
+  const wasBumped = bumpedMs - createdMs > 10 * 60 * 1000;
+
+  return {
+    tier,
+    ageLabel: timeAgo(createdAt),
+    wasBumped,
+    bumpedLabel: timeAgo(bumpedAt || createdAt),
+  };
+}
+
+export function formatExactTimestamp(iso: string | Date): string {
+  return new Date(iso).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
 export function computeFairPriceBand(input: {
   category: string;
   purchaseYear: number;

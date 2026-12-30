@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
   const warranty = searchParams.get("warranty") === "true";
   const verified = searchParams.get("verified") === "true";
   const aadhaarOnly = searchParams.get("aadhaar") === "true";
+  const freshOnly = searchParams.get("fresh") === "true";
   const maxPriceRaw = searchParams.get("maxPrice");
   const sort = searchParams.get("sort") || "newest";
   const mine = searchParams.get("mine") === "true";
@@ -60,6 +61,9 @@ export async function GET(req: NextRequest) {
   if (warranty) where.warrantyActive = true;
   if (verified) where.seller = { ...(where.seller || {}), idVerified: true };
   if (aadhaarOnly) where.seller = { ...(where.seller || {}), aadhaarVerified: true };
+  if (freshOnly) {
+    where.createdAt = { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
+  }
 
   if (maxPriceRaw) {
     const maxPrice = Number(maxPriceRaw);

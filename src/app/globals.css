@@ -131,3 +131,27 @@ input[type="checkbox"] {
 .pulse-pin {
   animation: pulsePin 2s ease-out infinite;
 }
+
+.fresh-ring {
+  box-shadow: 0 0 0 1.5px #b3e464, 0 4px 14px rgba(179, 228, 100, 0.28);
+}
+
+.c-card:hover .fresh-ring {
+  box-shadow: 0 0 0 2px #9bd447, 0 8px 20px rgba(179, 228, 100, 0.36);
+}
+
+@keyframes freshPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+.fresh-pulse-dot {
+  animation: freshPulse 1.6s ease-in-out infinite;
+}

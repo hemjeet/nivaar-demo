@@ -14,6 +14,7 @@ import {
   Search,
   ShieldCheck,
   Smartphone,
+  Zap,
 } from "lucide-react";
 import { CATEGORIES, NCR_CITIES, formatINR } from "@/lib/constants";
 import type { ListingDTO } from "@/lib/types";
@@ -54,6 +55,7 @@ export function MarketplaceFeed({
   const [billOnly, setBillOnly] = useState(false);
   const [warrantyOnly, setWarrantyOnly] = useState(false);
   const [aadhaarOnly, setAadhaarOnly] = useState(false);
+  const [freshOnly, setFreshOnly] = useState(false);
   const [maxPrice, setMaxPrice] = useState(150000);
   const [sort, setSort] = useState("newest");
 
@@ -72,6 +74,7 @@ export function MarketplaceFeed({
       if (billOnly || category === "bill") sp.set("bill", "true");
       if (warrantyOnly) sp.set("warranty", "true");
       if (aadhaarOnly) sp.set("aadhaar", "true");
+      if (freshOnly) sp.set("fresh", "true");
       if (maxPrice < 150000) sp.set("maxPrice", String(maxPrice));
       sp.set("sort", sort);
 
@@ -83,7 +86,7 @@ export function MarketplaceFeed({
     } finally {
       setLoading(false);
     }
-  }, [city, category, q, billOnly, warrantyOnly, aadhaarOnly, maxPrice, sort]);
+  }, [city, category, q, billOnly, warrantyOnly, aadhaarOnly, freshOnly, maxPrice, sort]);
 
   useEffect(() => {
     const timer = setTimeout(fetchListings, 180);
@@ -117,6 +120,7 @@ export function MarketplaceFeed({
     setBillOnly(false);
     setWarrantyOnly(false);
     setAadhaarOnly(false);
+    setFreshOnly(false);
     setMaxPrice(150000);
     setSort("newest");
   };
@@ -128,6 +132,7 @@ export function MarketplaceFeed({
     billOnly ||
     warrantyOnly ||
     aadhaarOnly ||
+    freshOnly ||
     maxPrice < 150000;
 
   const billVerifiedTop = listings
@@ -310,6 +315,21 @@ export function MarketplaceFeed({
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-2 border-b border-[#F0F1F1]">
             <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border cursor-pointer font-medium transition ${
+                  freshOnly
+                    ? "bg-[#b3e464] border-[#8ec43b] text-[#124943] font-bold"
+                    : "border-[#E0E2E4] bg-white text-[#2C2C2D] hover:border-[#b3e464]"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={freshOnly}
+                  onChange={(e) => setFreshOnly(e.target.checked)}
+                />
+                <Zap className="w-3.5 h-3.5 text-[#124943]" strokeWidth={2.3} />
+                Fresh (&lt; 24h)
+              </label>
               <label
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border cursor-pointer font-medium transition ${
                   aadhaarOnly
