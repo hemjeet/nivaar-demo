@@ -4,6 +4,13 @@ import { setSessionCookie, authUserSelect } from "@/lib/auth";
 import { demoLoginSchema } from "@/lib/validators";
 
 export async function POST(req: NextRequest) {
+  if (process.env.ENABLE_DEMO_AUTH !== "true") {
+    return NextResponse.json(
+      { error: "Demo login is disabled. Please sign in with your password." },
+      { status: 403 }
+    );
+  }
+
   const body = await req.json();
   const parsed = demoLoginSchema.safeParse(body);
   if (!parsed.success) {

@@ -111,8 +111,8 @@ export default function AdminModerationPage() {
         <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />
         <h1 className="text-xl font-bold text-[#141414]">Admin Moderation Queue</h1>
         <p className="text-xs text-[#57585A]">
-          Sign in with the demo admin account (<code>kabir.sethi</code>) to review
-          flagged listings and manual ID verifications.
+          Sign in with your admin account to review flagged listings and manual ID
+          verifications.
         </p>
         <button
           onClick={() => openAuthModal("login")}

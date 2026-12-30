@@ -33,9 +33,11 @@ export function useApp() {
   return ctx;
 }
 
+const DEMO_AUTH_ENABLED = process.env.NEXT_PUBLIC_ENABLE_DEMO_AUTH === "true";
+
 const DEMO_ACCOUNTS = [
-  { username: "kabir.sethi", label: "Kabir Sethi · Delhi (Aadhaar Verified · Admin)" },
-  { username: "rohan.malhotra", label: "Rohan Malhotra · Gurugram (Aadhaar Verified)" },
+  { username: "kabir.sethi", label: "Kabir Sethi · Delhi (Verified Demo)" },
+  { username: "rohan.malhotra", label: "Rohan Malhotra · Gurugram (Verified Demo)" },
   { username: "aarav.lens", label: "Aarav Mehta · Gr. Noida (Unverified Demo)" },
 ];
 
@@ -458,25 +460,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     </button>
                   </form>
 
-                  <div className="flex items-center gap-3 text-xs text-[#73767C] pt-1">
-                    <div className="h-px flex-1 bg-[#F0F1F1]" />
-                    <span>QUICK DEMO ACCOUNTS</span>
-                    <div className="h-px flex-1 bg-[#F0F1F1]" />
-                  </div>
+                  {DEMO_AUTH_ENABLED && (
+                    <>
+                      <div className="flex items-center gap-3 text-xs text-[#73767C] pt-1">
+                        <div className="h-px flex-1 bg-[#F0F1F1]" />
+                        <span>QUICK DEMO ACCOUNTS</span>
+                        <div className="h-px flex-1 bg-[#F0F1F1]" />
+                      </div>
 
-                  <div className="space-y-1.5">
-                    {DEMO_ACCOUNTS.map((acc) => (
-                      <button
-                        key={acc.username}
-                        disabled={submitting}
-                        onClick={() => loginDemo(acc.username)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#E5E7EB] hover:border-[#008F6F] hover:bg-[#EAF8F4]/60 text-left text-xs font-semibold text-[#141414] transition flex items-center justify-between"
-                      >
-                        <span>{acc.label}</span>
-                        <span className="text-[#008F6F]">→</span>
-                      </button>
-                    ))}
-                  </div>
+                      <div className="space-y-1.5">
+                        {DEMO_ACCOUNTS.map((acc) => (
+                          <button
+                            key={acc.username}
+                            disabled={submitting}
+                            onClick={() => loginDemo(acc.username)}
+                            className="w-full px-3.5 py-2 rounded-lg border border-[#E5E7EB] hover:border-[#008F6F] hover:bg-[#EAF8F4]/60 text-left text-xs font-semibold text-[#141414] transition flex items-center justify-between"
+                          >
+                            <span>{acc.label}</span>
+                            <span className="text-[#008F6F]">→</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
 
                   <p className="text-center text-xs text-[#73767C]">
                     New to Nivaar NCR?{" "}
