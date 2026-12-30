@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { setSessionCookie, authUserSelect } from "@/lib/auth";
 import { registerSchema } from "@/lib/validators";
-import { verifyMobileOtp } from "@/lib/otpProvider";
 import { hashPassword } from "@/lib/password";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { getInitials } from "@/lib/constants";
 
 export async function POST(req: NextRequest) {
-  const rl = await checkRateLimit(`register:${getClientIp(req)}`, 8, 600);
+  const rl = await checkRateLimit(`register:${getClientIp(req)}`, 10, 600);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: "Too many signup attempts. Please try again in a few minutes." },
@@ -26,18 +25,6 @@ export async function POST(req: NextRequest) {
   }
 
   const d = parsed.data;
-  const check = await verifyMobileOtp({
-    phone: d.phone,
-    otp: d.otp,
-    sessionId: d.sessionId,
-  });
-  if (!check.ok) {
-    return NextResponse.json(
-      { error: check.message || "Invalid mobile OTP." },
-      { status: 400 }
-    );
-  }
-
   const normalizedPhone = d.phone.replace(/\D/g, "").slice(-10);
   const cleanEmail = d.email ? d.email.toLowerCase() : null;
 
@@ -68,6 +55,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Phone + identity are verified together in one step via Aadhaar OKYC on /verify
   const user = await prisma.user.create({
     data: {
       name: d.name,
@@ -77,7 +65,7 @@ export async function POST(req: NextRequest) {
       passwordHash: hashPassword(d.password),
       city: d.city,
       avatarInitials: getInitials(d.name),
-      phoneVerified: true,
+      phoneVerified: false,
       idVerified: false,
       aadhaarVerified: false,
       accountType: "END_USER",
@@ -90,5 +78,5 @@ export async function POST(req: NextRequest) {
   });
 
   await setSessionCookie({ userId: user.id, username: user.username });
-  return NextResponse.json({ user, provider: check.mode }, { status: 201 });
+  return NextResponse.json({ user }, { status: 201 });
 }

@@ -62,6 +62,7 @@ export async function POST(req: NextRequest) {
   const updated = await prisma.user.update({
     where: { id: user.id },
     data: {
+      phoneVerified: true, // Verified via UIDAI OTP sent to Aadhaar-linked mobile
       aadhaarVerified: true,
       idVerified: true,
       aadhaarLast4: last4,

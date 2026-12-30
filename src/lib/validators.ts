@@ -77,8 +77,6 @@ export const registerSchema = z.object({
     .min(6, "Password must be at least 6 characters")
     .max(72),
   city: z.enum(NCR_CITIES),
-  otp: z.string().trim().length(6, "Enter the 6-digit OTP"),
-  sessionId: z.string().trim().optional(),
   endUserOnly: z.literal(true, {
     errorMap: () => ({
       message: "Confirm you are registering as an individual end-user, not a dealer.",
