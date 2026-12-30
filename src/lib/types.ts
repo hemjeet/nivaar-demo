@@ -8,6 +8,9 @@ export interface PublicUserDTO {
   idVerified: boolean;
   aadhaarVerified: boolean;
   aadhaarLast4: string | null;
+  idReviewStatus?: string;
+  idReviewNote?: string | null;
+  idProofType?: string | null;
   isAdmin: boolean;
   accountType: string;
   responseRate: number;

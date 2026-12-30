@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, ShieldAlert, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  BadgeCheck,
+  CheckCircle2,
+  ExternalLink,
+  ShieldAlert,
+  XCircle,
+} from "lucide-react";
 import { formatINR, timeAgo } from "@/lib/constants";
 import type { ListingDTO, ReportDTO } from "@/lib/types";
 import { useApp } from "@/components/AppProvider";
@@ -11,30 +18,46 @@ interface ModerationItem extends ListingDTO {
   reports: ReportDTO[];
 }
 
+interface VerificationItem {
+  id: string;
+  name: string;
+  username: string;
+  city: string;
+  phone: string;
+  avatarInitials: string;
+  idProofType: string | null;
+  aadhaarLast4: string | null;
+  previewUrl: string | null;
+  createdAt: string;
+}
+
 export default function AdminModerationPage() {
   const { user, authLoading, openAuthModal, showToast } = useApp();
+  const [tab, setTab] = useState<"listings" | "verifications">("listings");
   const [queue, setQueue] = useState<ModerationItem[]>([]);
+  const [verifications, setVerifications] = useState<VerificationItem[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const loadQueue = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     if (!user?.isAdmin) return;
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/moderation", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        setQueue(data.queue || []);
-      }
+      const [mRes, vRes] = await Promise.all([
+        fetch("/api/admin/moderation", { cache: "no-store" }),
+        fetch("/api/admin/verifications", { cache: "no-store" }),
+      ]);
+      if (mRes.ok) setQueue((await mRes.json()).queue || []);
+      if (vRes.ok) setVerifications((await vRes.json()).requests || []);
     } finally {
       setLoading(false);
     }
   }, [user?.isAdmin]);
 
   useEffect(() => {
-    loadQueue();
-  }, [loadQueue]);
+    loadAll();
+  }, [loadAll]);
 
-  const act = async (
+  const actListing = async (
     id: string,
     approvalStatus: "APPROVED" | "REJECTED",
     note: string
@@ -50,14 +73,34 @@ export default function AdminModerationPage() {
           ? "Listing approved & live on feed"
           : "Listing rejected & removed from feed"
       );
-      loadQueue();
+      loadAll();
+    }
+  };
+
+  const actVerification = async (
+    userId: string,
+    decision: "APPROVED" | "REJECTED",
+    note: string
+  ) => {
+    const res = await fetch(`/api/admin/verifications/${userId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, note }),
+    });
+    if (res.ok) {
+      showToast(
+        decision === "APPROVED"
+          ? "User verified! Posting & chat unlocked."
+          : "ID verification rejected."
+      );
+      loadAll();
     }
   };
 
   if (authLoading) {
     return (
       <div className="max-w-[1040px] mx-auto px-4 py-16 text-center text-xs text-[#73767C]">
-        Loading moderation queue...
+        Loading moderation console...
       </div>
     );
   }
@@ -69,13 +112,13 @@ export default function AdminModerationPage() {
         <h1 className="text-xl font-bold text-[#141414]">Admin Moderation Queue</h1>
         <p className="text-xs text-[#57585A]">
           Sign in with the demo admin account (<code>kabir.sethi</code>) to review
-          flagged spam, dealer, and reported listings.
+          flagged listings and manual ID verifications.
         </p>
         <button
-          onClick={() => openAuthModal()}
+          onClick={() => openAuthModal("login")}
           className="brand-btn px-5 py-2 rounded-md text-xs font-bold"
         >
-          Sign in
+          Log in
         </button>
       </div>
     );
@@ -86,109 +129,191 @@ export default function AdminModerationPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#141414]">
-            Trust &amp; Moderation Queue
+            Trust &amp; Moderation Console
           </h1>
           <p className="text-xs text-[#57585A]">
-            Auto-held listings flagged for spam, dealer phrasing, unrealistic pricing,
-            or community reports.
+            Approve genuine end-user ID proofs &amp; clear flagged spam/dealer posts.
           </p>
         </div>
-        <span className="px-3 py-1 rounded-full text-xs font-bold brand-pill">
-          {queue.length} pending review
-        </span>
+        <div className="flex gap-2">
+          <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900">
+            {queue.length} listings
+          </span>
+          <span className="px-3 py-1 rounded-full text-xs font-bold brand-pill">
+            {verifications.length} IDs
+          </span>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex items-center gap-2 border-b border-[#F0F1F1] pb-3">
+        <button
+          onClick={() => setTab("listings")}
+          className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+            tab === "listings"
+              ? "bg-[#141414] text-white"
+              : "bg-[#F5F6F8] text-[#57585A]"
+          }`}
+        >
+          Listings Queue ({queue.length})
+        </button>
+        <button
+          onClick={() => setTab("verifications")}
+          className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+            tab === "verifications"
+              ? "bg-[#141414] text-white"
+              : "bg-[#F5F6F8] text-[#57585A]"
+          }`}
+        >
+          ID Verifications ({verifications.length})
+        </button>
       </div>
 
       {loading ? (
-        <div className="py-10 text-xs text-[#73767C]">Refreshing queue...</div>
-      ) : queue.length === 0 ? (
+        <div className="py-10 text-xs text-[#73767C]">Refreshing queues...</div>
+      ) : tab === "listings" ? (
+        queue.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#D7D9DB] py-14 text-center space-y-1.5">
+            <CheckCircle2 className="w-8 h-8 text-[#008F6F] mx-auto" />
+            <div className="font-bold text-sm text-[#141414]">Queue is spotless</div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {queue.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-3"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-900">
+                        {item.approvalStatus}
+                      </span>
+                      <Link
+                        href={`/listings/${item.id}`}
+                        className="font-bold text-sm text-[#141414] hover:underline"
+                      >
+                        {item.title}
+                      </Link>
+                    </div>
+                    <div className="text-xs text-[#57585A] tabular-nums">
+                      {formatINR(item.priceInr)} (Fair: {formatINR(item.fairLowInr)}–
+                      {formatINR(item.fairHighInr)}) · @{item.seller.username} ·{" "}
+                      {item.city} · {timeAgo(item.createdAt)}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs shrink-0">
+                    <button
+                      onClick={() => actListing(item.id, "APPROVED", "Cleared by moderator")}
+                      className="brand-btn px-3.5 py-1.5 rounded-md font-bold flex items-center gap-1"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Approve
+                    </button>
+                    <button
+                      onClick={() =>
+                        actListing(item.id, "REJECTED", "Rejected: dealer/spam policy")
+                      }
+                      className="px-3.5 py-1.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 font-bold flex items-center gap-1"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      Reject
+                    </button>
+                  </div>
+                </div>
+                <div className="text-xs text-[#2C2C2D] bg-[#F8FAFC] p-3 rounded-lg border border-[#EEF0F2]">
+                  {item.description}
+                </div>
+                {item.moderationNote && (
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Dealer Score {item.dealerFlagScore}:</strong>{" "}
+                      {item.moderationNote}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )
+      ) : verifications.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#D7D9DB] py-14 text-center space-y-1.5">
-          <CheckCircle2 className="w-8 h-8 text-[#008F6F] mx-auto" />
-          <div className="font-bold text-sm text-[#141414]">Queue is spotless</div>
+          <BadgeCheck className="w-8 h-8 text-[#008F6F] mx-auto" />
+          <div className="font-bold text-sm text-[#141414]">
+            No pending ID verifications
+          </div>
           <p className="text-xs text-[#73767C]">
-            No suspected dealer, spam, or reported listings waiting for review.
+            When new users upload a redacted ID on <code>/verify</code>, they appear
+            here with a private 10-minute expiring S3 link.
           </p>
         </div>
       ) : (
         <div className="space-y-4">
-          {queue.map((item) => (
+          {verifications.map((req) => (
             <div
-              key={item.id}
-              className="rounded-xl border border-[#E5E7EB] bg-white p-5 space-y-3"
+              key={req.id}
+              className="rounded-xl border border-[#E5E7EB] bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-900">
-                      {item.approvalStatus}
-                    </span>
-                    <Link
-                      href={`/listings/${item.id}`}
-                      className="font-bold text-sm text-[#141414] hover:underline"
-                    >
-                      {item.title}
-                    </Link>
-                  </div>
-                  <div className="text-xs text-[#57585A] tabular-nums">
-                    {formatINR(item.priceInr)} (Fair: {formatINR(item.fairLowInr)}–
-                    {formatINR(item.fairHighInr)}) · @{item.seller.username} ·{" "}
-                    {item.city} · {timeAgo(item.createdAt)}
-                  </div>
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-full bg-[#2C2C2D] text-white font-bold flex items-center justify-center shrink-0">
+                  {req.avatarInitials}
                 </div>
-
-                <div className="flex items-center gap-2 text-xs shrink-0">
-                  <button
-                    onClick={() =>
-                      act(item.id, "APPROVED", "Cleared by moderator")
-                    }
-                    className="brand-btn px-3.5 py-1.5 rounded-md font-bold flex items-center gap-1"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Approve
-                  </button>
-                  <button
-                    onClick={() =>
-                      act(item.id, "REJECTED", "Rejected: dealer/spam policy violation")
-                    }
-                    className="px-3.5 py-1.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 font-bold flex items-center gap-1"
-                  >
-                    <XCircle className="w-3.5 h-3.5" />
-                    Reject
-                  </button>
-                </div>
-              </div>
-
-              <div className="text-xs text-[#2C2C2D] bg-[#F8FAFC] p-3 rounded-lg border border-[#EEF0F2]">
-                {item.description}
-              </div>
-
-              {(item.moderationNote ||
-                item.dealerFlagScore > 0 ||
-                item.spamFlags.length > 0) && (
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    Auto-Guard Flags (Dealer Score: {item.dealerFlagScore})
-                  </div>
-                  {item.moderationNote && <div>{item.moderationNote}</div>}
-                </div>
-              )}
-
-              {item.reports.length > 0 && (
                 <div className="space-y-1 text-xs">
-                  <div className="font-bold text-rose-700">
-                    Community Reports ({item.reports.length})
+                  <div className="font-bold text-sm text-[#141414]">
+                    {req.name}{" "}
+                    <span className="font-normal text-[#73767C]">
+                      @{req.username}
+                    </span>
                   </div>
-                  {item.reports.map((r) => (
-                    <div
-                      key={r.id}
-                      className="px-3 py-1.5 rounded bg-rose-50 text-rose-800 border border-rose-100"
+                  <div className="text-[#57585A]">
+                    {req.idProofType || "ID Proof"}
+                    {req.aadhaarLast4 ? ` · Last 4: ${req.aadhaarLast4}` : ""} ·{" "}
+                    {req.city} · {timeAgo(req.createdAt)}
+                  </div>
+                  {req.previewUrl ? (
+                    <a
+                      href={req.previewUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-bold text-[#008F6F] hover:underline pt-0.5"
                     >
-                      <strong>{r.reason}</strong> by @{r.reporter.username}
-                      {r.details ? ` — ${r.details}` : ""}
-                    </div>
-                  ))}
+                      Open private S3 ID preview (expires in 10 min)
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  ) : (
+                    <span className="text-amber-700">
+                      Preview unavailable — check S3 bucket config
+                    </span>
+                  )}
                 </div>
-              )}
+              </div>
+
+              <div className="flex items-center gap-2 text-xs shrink-0">
+                <button
+                  onClick={() =>
+                    actVerification(req.id, "APPROVED", "Verified manually by admin")
+                  }
+                  className="brand-btn px-3.5 py-2 rounded-md font-bold flex items-center gap-1"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Approve
+                </button>
+                <button
+                  onClick={() =>
+                    actVerification(
+                      req.id,
+                      "REJECTED",
+                      "Unclear or unredacted ID — please re-upload with sensitive digits covered."
+                    )
+                  }
+                  className="px-3.5 py-2 rounded-md border border-rose-200 bg-rose-50 text-rose-700 font-bold flex items-center gap-1"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  Reject
+                </button>
+              </div>
             </div>
           ))}
         </div>
