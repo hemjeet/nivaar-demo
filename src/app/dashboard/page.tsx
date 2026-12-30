@@ -294,7 +294,7 @@ function DashboardContent() {
                   {item.status !== "ACTIVE" && (
                     <button
                       onClick={() => updateListing(item.id, { status: "ACTIVE" })}
-                      className="px-3 py-1.5 rounded-md border border-[#D7D9DB] font-semibold"
+                      className="px-3 py-1.5 rounded-md border border-[#D7D9DB] bg-white text-[#141414] font-semibold transition hover:bg-[#F3F4F6] hover:border-[#9CA3AF] active:scale-[0.97]"
                     >
                       Mark Active
                     </button>
@@ -302,7 +302,7 @@ function DashboardContent() {
                   {item.status !== "RESERVED" && (
                     <button
                       onClick={() => updateListing(item.id, { status: "RESERVED" })}
-                      className="px-3 py-1.5 rounded-md border border-amber-300 bg-amber-50 text-amber-900 font-semibold"
+                      className="px-3 py-1.5 rounded-md border border-amber-300 bg-amber-50 text-amber-900 font-semibold transition hover:bg-amber-100 hover:border-amber-400 active:scale-[0.97]"
                     >
                       Reserve
                     </button>
@@ -310,14 +310,14 @@ function DashboardContent() {
                   {item.status !== "SOLD" && (
                     <button
                       onClick={() => updateListing(item.id, { status: "SOLD" })}
-                      className="px-3 py-1.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 font-semibold"
+                      className="px-3 py-1.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 font-semibold transition hover:bg-rose-100 hover:border-rose-300 active:scale-[0.97]"
                     >
                       Mark Sold
                     </button>
                   )}
                   <button
                     onClick={() => updateListing(item.id, { bump: true })}
-                    className="px-3 py-1.5 rounded-md brand-pill font-semibold flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-md brand-pill font-semibold flex items-center gap-1 transition hover:bg-[#D5F2EA] hover:shadow-xs active:scale-[0.97]"
                     title="7-day anti-spam cooldown"
                   >
                     <ArrowUpCircle className="w-3.5 h-3.5" />
@@ -325,7 +325,7 @@ function DashboardContent() {
                   </button>
                   <button
                     onClick={() => deleteListing(item.id)}
-                    className="p-2 rounded-md border border-[#E5E7EB] text-[#73767C] hover:text-rose-600"
+                    className="p-2 rounded-md border border-[#E5E7EB] text-[#73767C] transition hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 active:scale-[0.97]"
                     aria-label="Delete listing"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
