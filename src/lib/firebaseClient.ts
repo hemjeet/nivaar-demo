@@ -39,7 +39,8 @@ export async function sendFirebasePhoneOtp(
     throw new Error("Enter a valid 10-digit Indian mobile number.");
   }
 
-  // Recreate invisible reCAPTCHA cleanly between retries
+  // Always mount invisible reCAPTCHA into a brand-new child node to avoid
+  // Firebase's "reCAPTCHA has already been rendered in this element" error on retry.
   if (activeVerifier) {
     try {
       activeVerifier.clear();
@@ -49,11 +50,32 @@ export async function sendFirebasePhoneOtp(
     activeVerifier = null;
   }
 
-  activeVerifier = new RecaptchaVerifier(auth, containerId, {
+  const host = document.getElementById(containerId);
+  if (!host) {
+    throw new Error("reCAPTCHA mount element not found.");
+  }
+  host.innerHTML = "";
+  const mount = document.createElement("div");
+  mount.id = `fb-rc-${Date.now()}`;
+  host.appendChild(mount);
+
+  activeVerifier = new RecaptchaVerifier(auth, mount, {
     size: "invisible",
   });
 
-  return signInWithPhoneNumber(auth, `+91${digits}`, activeVerifier);
+  try {
+    return await signInWithPhoneNumber(auth, `+91${digits}`, activeVerifier);
+  } catch (err) {
+    // Clean up failed verifier so the next retry starts fresh
+    try {
+      activeVerifier.clear();
+    } catch {
+      // ignore
+    }
+    activeVerifier = null;
+    host.innerHTML = "";
+    throw err;
+  }
 }
 
 export async function confirmFirebasePhoneOtp(
