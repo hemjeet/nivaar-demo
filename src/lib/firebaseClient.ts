@@ -29,6 +29,17 @@ function getFirebaseAuth() {
 
 let activeVerifier: RecaptchaVerifier | null = null;
 
+export function clearFirebaseRecaptcha() {
+  if (activeVerifier) {
+    try {
+      activeVerifier.clear();
+    } catch {
+      // ignore cleanup error
+    }
+    activeVerifier = null;
+  }
+}
+
 export async function sendFirebasePhoneOtp(
   phone10: string,
   containerId: string
@@ -39,16 +50,7 @@ export async function sendFirebasePhoneOtp(
     throw new Error("Enter a valid 10-digit Indian mobile number.");
   }
 
-  // Always mount invisible reCAPTCHA into a brand-new child node to avoid
-  // Firebase's "reCAPTCHA has already been rendered in this element" error on retry.
-  if (activeVerifier) {
-    try {
-      activeVerifier.clear();
-    } catch {
-      // Ignore stale verifier cleanup error
-    }
-    activeVerifier = null;
-  }
+  clearFirebaseRecaptcha();
 
   const host = document.getElementById(containerId);
   if (!host) {
@@ -60,19 +62,15 @@ export async function sendFirebasePhoneOtp(
   host.appendChild(mount);
 
   activeVerifier = new RecaptchaVerifier(auth, mount, {
-    size: "invisible",
+    size: "normal",
   });
 
   try {
+    await activeVerifier.render();
     return await signInWithPhoneNumber(auth, `+91${digits}`, activeVerifier);
   } catch (err) {
-    // Clean up failed verifier so the next retry starts fresh
-    try {
-      activeVerifier.clear();
-    } catch {
-      // ignore
-    }
-    activeVerifier = null;
+    console.error("Firebase Phone OTP error:", err);
+    clearFirebaseRecaptcha();
     host.innerHTML = "";
     throw err;
   }

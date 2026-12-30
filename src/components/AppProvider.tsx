@@ -132,10 +132,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       // Live Firebase Phone Auth (no TRAI DLT paperwork required!)
       if (otpProvider === "firebase") {
-        const confirmation = await sendFirebasePhoneOtp(
-          phone,
-          "firebase-recaptcha-container"
-        );
+        const containerId =
+          target === "login"
+            ? "firebase-recaptcha-login"
+            : "firebase-recaptcha-register";
+        const confirmation = await sendFirebasePhoneOtp(phone, containerId);
         setOtpCooldown(30);
         if (target === "login") {
           setFirebaseConfirmLogin(confirmation);
@@ -547,6 +548,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     </div>
                   </label>
 
+                  {otpProvider === "firebase" && (
+                    <div id="firebase-recaptcha-register" className="min-h-[78px] flex items-center" />
+                  )}
+
                   {regOtpMsg && (
                     <div className="px-3 py-2 rounded-md bg-[#EAF8F4] text-[#00664F] font-medium">
                       {regOtpMsg}
@@ -724,6 +729,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                           </button>
                         </div>
                       </label>
+                      {otpProvider === "firebase" && (
+                        <div id="firebase-recaptcha-login" className="min-h-[78px] flex items-center" />
+                      )}
                       {loginOtpMsg && (
                         <div className="px-3 py-2 rounded-md bg-[#EAF8F4] text-[#00664F] font-medium">
                           {loginOtpMsg}
@@ -807,9 +815,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         initialThreadId={chatThreadId}
         onClose={closeChatDrawer}
       />
-
-      {/* Invisible reCAPTCHA mount point for Firebase Phone Auth */}
-      <div id="firebase-recaptcha-container" />
 
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-[#141414] text-white text-xs font-medium px-4 py-2.5 rounded-md shadow-xl flex items-center gap-2">
