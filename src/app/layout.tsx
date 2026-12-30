@@ -22,10 +22,20 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const isDemoMode = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
   return (
     <html lang="en" className={outfit.variable}>
       <body className="min-h-screen flex flex-col bg-white text-[#2C2C2D]">
         <AppProvider>
+          {isDemoMode && (
+            <div className="bg-[#124943] text-white text-xs py-1.5 px-4 text-center font-medium">
+              <span className="inline-block px-1.5 py-0.5 mr-2 rounded bg-[#b3e464] text-[#124943] font-extrabold text-[10px] uppercase tracking-wide">
+                Demo
+              </span>
+              Preview sandbox with sample NCR listings &amp; one-click demo accounts — not for real transactions.
+            </div>
+          )}
           <Navbar />
           <main className="flex-1 w-full">{children}</main>
           <footer className="border-t border-[#F0F1F1] bg-[#FAFAFB] py-8 mt-14">
