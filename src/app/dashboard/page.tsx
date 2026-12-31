@@ -138,7 +138,7 @@ function DashboardContent() {
               {user.aadhaarVerified ? (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full brand-pill">
                   <BadgeCheck className="w-3.5 h-3.5" />
-                  Identity Verified
+                  ID Verified
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">

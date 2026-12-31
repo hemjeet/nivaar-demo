@@ -9,6 +9,8 @@ import {
 } from "@/lib/constants";
 import type { ListingDTO } from "@/lib/types";
 
+const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
 interface ListingCardProps {
   listing: ListingDTO;
   onToggleSave?: (id: string) => void;
@@ -16,6 +18,7 @@ interface ListingCardProps {
 
 export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
   const coverPhoto = listing.photos[0] || null;
+  const isSamplePhoto = IS_DEMO && Boolean(coverPhoto?.startsWith("/seed/"));
   const fresh = getListingFreshness(listing.createdAt, listing.bumpedAt);
   const isFlash = fresh.tier === "flash" && listing.status === "ACTIVE";
   const isToday = fresh.tier === "today" && listing.status === "ACTIVE";
@@ -32,7 +35,7 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
       {/* 1. Product Image */}
       <Link
         href={`/listings/${listing.id}`}
-        className="block p-2.5 pb-0"
+        className="block p-2 pb-0"
         aria-label={`View ${listing.title}`}
       >
         <div
@@ -86,11 +89,20 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
               Listed {fresh.ageLabel}
             </span>
           ) : null}
+
+          {isSamplePhoto && (
+            <span
+              className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-[#172522]/70 text-white text-[10px] font-medium backdrop-blur-xs"
+              title="Illustrative sample photo used in demo sandbox"
+            >
+              Sample photo
+            </span>
+          )}
         </div>
       </Link>
 
       {/* Card Body — Strict P1 Hierarchy */}
-      <div className="p-3.5 pt-3 flex-1 flex flex-col gap-1.5">
+      <div className="p-3 pt-2.5 flex-1 flex flex-col gap-1">
         {/* 2. Product Title */}
         <Link href={`/listings/${listing.id}`}>
           <h3 className="c-title font-heading text-[15px] font-semibold text-[#172522] leading-snug line-clamp-2 min-h-[2.6em] transition">
@@ -99,11 +111,11 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
         </Link>
 
         {/* 3. Asking Price & 4. Condition */}
-        <div className="flex items-baseline justify-between gap-2 pt-0.5">
-          <span className="price-text text-[19px] font-extrabold text-[#172522] tabular-nums tracking-tight">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pt-0.5">
+          <span className="price-text text-[17px] sm:text-[19px] font-extrabold text-[#172522] tabular-nums tracking-tight">
             {formatINR(listing.priceInr)}
           </span>
-          <span className="text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#EFF2EB] text-[#4B5C57] whitespace-nowrap">
+          <span className="text-[11px] sm:text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#EFF2EB] text-[#4B5C57] whitespace-nowrap">
             {listing.conditionGrade}
           </span>
         </div>

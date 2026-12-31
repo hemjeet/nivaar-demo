@@ -23,7 +23,12 @@ export async function GET(req: NextRequest) {
   const verified = searchParams.get("verified") === "true";
   const aadhaarOnly = searchParams.get("aadhaar") === "true";
   const freshOnly = searchParams.get("fresh") === "true";
+  const minPriceRaw = searchParams.get("minPrice");
   const maxPriceRaw = searchParams.get("maxPrice");
+  const specKey = (searchParams.get("specKey") || "").trim();
+  const specVal = (searchParams.get("specVal") || "").trim();
+  const specKey2 = (searchParams.get("specKey2") || "").trim();
+  const specVal2 = (searchParams.get("specVal2") || "").trim();
   const sort = searchParams.get("sort") || "newest";
   const mine = searchParams.get("mine") === "true";
   const savedOnly = searchParams.get("saved") === "true";
@@ -66,11 +71,13 @@ export async function GET(req: NextRequest) {
     where.createdAt = { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
   }
 
-  if (maxPriceRaw) {
-    const maxPrice = Number(maxPriceRaw);
-    if (!Number.isNaN(maxPrice) && maxPrice > 0) {
-      where.priceInr = { lte: maxPrice };
-    }
+  if (minPriceRaw || maxPriceRaw) {
+    const priceFilter: { gte?: number; lte?: number } = {};
+    const minPrice = minPriceRaw ? Number(minPriceRaw) : NaN;
+    const maxPrice = maxPriceRaw ? Number(maxPriceRaw) : NaN;
+    if (!Number.isNaN(minPrice) && minPrice >= 0) priceFilter.gte = minPrice;
+    if (!Number.isNaN(maxPrice) && maxPrice > 0) priceFilter.lte = maxPrice;
+    if (Object.keys(priceFilter).length > 0) where.priceInr = priceFilter;
   }
 
   if (q) {
@@ -107,8 +114,15 @@ export async function GET(req: NextRequest) {
     take: 60,
   });
 
+  const serialized = rows.map((r) => serializeListing(r, savedSet));
+  const filtered = serialized.filter((item) => {
+    if (specKey && specVal && item.categorySpecs[specKey] !== specVal) return false;
+    if (specKey2 && specVal2 && item.categorySpecs[specKey2] !== specVal2) return false;
+    return true;
+  });
+
   return NextResponse.json({
-    listings: rows.map((r) => serializeListing(r, savedSet)),
+    listings: filtered,
   });
 }
 

@@ -19,7 +19,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { CATEGORIES, NCR_CITIES, formatINR } from "@/lib/constants";
+import { CATEGORIES, NCR_CITIES } from "@/lib/constants";
+import { getSpecFieldsForCategory } from "@/lib/categorySpecs";
 import type { ListingDTO } from "@/lib/types";
 import { ListingCard } from "./ListingCard";
 import { useApp } from "./AppProvider";
@@ -44,7 +45,7 @@ const EXPLORE_TILES = [
 
 function ListingSkeleton() {
   return (
-    <div className="card-surface overflow-hidden flex flex-col p-2.5 space-y-3">
+    <div className="card-surface overflow-hidden flex flex-col p-2 space-y-2.5">
       <div className="aspect-square rounded-[12px] skeleton" />
       <div className="px-1 space-y-2 pb-1">
         <div className="h-4 w-4/5 rounded skeleton" />
@@ -65,13 +66,14 @@ export function MarketplaceFeed({
   const { user, openAuthModal, showToast } = useApp();
   const feedRef = useRef<HTMLElement>(null);
   const firstMountRef = useRef(true);
+  const fetchSeqRef = useRef(0);
 
   const [listings, setListings] = useState<ListingDTO[]>(initialListings);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState("");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
-  // Restore active filters cleanly from URL search params (preserves state on Back navigation)
+  // Restore active filters cleanly from URL search params
   const [q, setQ] = useState(searchParams.get("q") || "");
   const [city, setCity] = useState(searchParams.get("city") || "All NCR");
   const [category, setCategory] = useState(searchParams.get("category") || "all");
@@ -83,11 +85,17 @@ export function MarketplaceFeed({
     searchParams.get("aadhaar") === "true"
   );
   const [freshOnly, setFreshOnly] = useState(searchParams.get("fresh") === "true");
-  const [maxPrice, setMaxPrice] = useState(() => {
-    const raw = Number(searchParams.get("maxPrice"));
-    return !Number.isNaN(raw) && raw >= 15000 && raw <= 150000 ? raw : 150000;
-  });
+  const [minPrice, setMinPrice] = useState(searchParams.get("minPrice") || "");
+  const [maxPrice, setMaxPrice] = useState(searchParams.get("maxPrice") || "");
+  const [specKey, setSpecKey] = useState(searchParams.get("specKey") || "");
+  const [specVal, setSpecVal] = useState(searchParams.get("specVal") || "");
   const [sort, setSort] = useState(searchParams.get("sort") || "newest");
+
+  // Selectable category-specific filters derived from existing product spec schema
+  const categorySelectSpecs =
+    category !== "all"
+      ? getSpecFieldsForCategory(category).filter((f) => f.type === "select" && f.options?.length)
+      : [];
 
   const buildParams = useCallback(() => {
     const sp = new URLSearchParams();
@@ -98,12 +106,31 @@ export function MarketplaceFeed({
     if (warrantyOnly) sp.set("warranty", "true");
     if (aadhaarOnly) sp.set("aadhaar", "true");
     if (freshOnly) sp.set("fresh", "true");
-    if (maxPrice < 150000) sp.set("maxPrice", String(maxPrice));
+    if (minPrice.trim() && Number(minPrice) >= 0) sp.set("minPrice", minPrice.trim());
+    if (maxPrice.trim() && Number(maxPrice) > 0) sp.set("maxPrice", maxPrice.trim());
+    if (category !== "all" && specKey && specVal) {
+      sp.set("specKey", specKey);
+      sp.set("specVal", specVal);
+    }
     if (sort !== "newest") sp.set("sort", sort);
     return sp;
-  }, [city, category, q, billOnly, warrantyOnly, aadhaarOnly, freshOnly, maxPrice, sort]);
+  }, [
+    city,
+    category,
+    q,
+    billOnly,
+    warrantyOnly,
+    aadhaarOnly,
+    freshOnly,
+    minPrice,
+    maxPrice,
+    specKey,
+    specVal,
+    sort,
+  ]);
 
   const fetchListings = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setFetchError("");
     try {
@@ -111,14 +138,13 @@ export function MarketplaceFeed({
       const apiParams = new URLSearchParams(sp);
       apiParams.set("sort", sort);
 
-      // Sync filters to URL without full reload so browser Back preserves them
       const qs = sp.toString();
-      const nextUrl = qs ? `/?${qs}` : "/";
-      window.history.replaceState(null, "", nextUrl);
+      window.history.replaceState(null, "", qs ? `/?${qs}` : "/");
 
       const res = await fetch(`/api/listings?${apiParams.toString()}`, {
         cache: "no-store",
       });
+      if (seq !== fetchSeqRef.current) return; // Ignore stale response
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setFetchError(data.error || "Could not load listings right now.");
@@ -127,22 +153,30 @@ export function MarketplaceFeed({
       const data = await res.json();
       setListings(data.listings || []);
     } catch {
+      if (seq !== fetchSeqRef.current) return;
       setFetchError("Network error while loading listings. Please retry.");
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [buildParams, sort]);
 
   useEffect(() => {
-    // Avoid redundant shimmer on initial unfiltered SSR render
     if (firstMountRef.current) {
       firstMountRef.current = false;
-      const hasInitialUrlFilters = buildParams().toString().length > 0;
-      if (!hasInitialUrlFilters) return;
+      if (buildParams().toString().length === 0) return;
     }
+    setLoading(true);
     const timer = setTimeout(fetchListings, 200);
     return () => clearTimeout(timer);
   }, [fetchListings, user?.id, buildParams]);
+
+  const handleCategorySelect = (nextCat: string) => {
+    setLoading(true);
+    setFetchError("");
+    setCategory(nextCat);
+    setSpecKey("");
+    setSpecVal("");
+  };
 
   const handleToggleSave = async (id: string) => {
     if (!user) {
@@ -171,6 +205,9 @@ export function MarketplaceFeed({
   };
 
   const resetFilters = () => {
+    // Synchronously set loading=true so skeletons show instead of empty-state flicker!
+    setLoading(true);
+    setFetchError("");
     setQ("");
     setCity("All NCR");
     setCategory("all");
@@ -178,7 +215,10 @@ export function MarketplaceFeed({
     setWarrantyOnly(false);
     setAadhaarOnly(false);
     setFreshOnly(false);
-    setMaxPrice(150000);
+    setMinPrice("");
+    setMaxPrice("");
+    setSpecKey("");
+    setSpecVal("");
     setSort("newest");
   };
 
@@ -190,177 +230,244 @@ export function MarketplaceFeed({
     warrantyOnly ||
     aadhaarOnly ||
     freshOnly ||
-    maxPrice < 150000;
+    minPrice.trim().length > 0 ||
+    maxPrice.trim().length > 0 ||
+    Boolean(specVal);
 
   const activeFilterCount = [
     billOnly,
     warrantyOnly,
     aadhaarOnly,
     freshOnly,
-    maxPrice < 150000,
+    minPrice.trim().length > 0,
+    maxPrice.trim().length > 0,
+    Boolean(specVal),
     city !== "All NCR",
   ].filter(Boolean).length;
 
   const filterControls = (
-    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-      <div className="flex flex-wrap items-center gap-2 text-[13px]">
-        <label
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
-            freshOnly
-              ? "bg-[#B9EA66] border-[#A6DB50] text-[#172522] font-semibold"
-              : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={freshOnly}
-            onChange={(e) => setFreshOnly(e.target.checked)}
-          />
-          <Zap className="w-3.5 h-3.5 text-[#124B43]" strokeWidth={2.2} />
-          Fresh (&lt; 24h)
-        </label>
-        <label
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
-            aadhaarOnly
-              ? "brand-pill border-[#124B43] font-semibold"
-              : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={aadhaarOnly}
-            onChange={(e) => setAadhaarOnly(e.target.checked)}
-          />
-          ID Verified Sellers
-        </label>
-        <label
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
-            billOnly
-              ? "brand-pill border-[#124B43] font-semibold"
-              : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={billOnly}
-            onChange={(e) => setBillOnly(e.target.checked)}
-          />
-          Invoice Declared
-        </label>
-        <label
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
-            warrantyOnly
-              ? "brand-pill border-[#124B43] font-semibold"
-              : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={warrantyOnly}
-            onChange={(e) => setWarrantyOnly(e.target.checked)}
-          />
-          Under Warranty
-        </label>
+    <div className="space-y-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-[13px]">
+          <label
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
+              freshOnly
+                ? "bg-[#B9EA66] border-[#A6DB50] text-[#172522] font-semibold"
+                : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={freshOnly}
+              onChange={(e) => {
+                setLoading(true);
+                setFreshOnly(e.target.checked);
+              }}
+            />
+            <Zap className="w-3.5 h-3.5 text-[#124B43]" strokeWidth={2.2} />
+            Fresh (&lt; 24h)
+          </label>
+          <label
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
+              aadhaarOnly
+                ? "brand-pill border-[#124B43] font-semibold"
+                : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={aadhaarOnly}
+              onChange={(e) => {
+                setLoading(true);
+                setAadhaarOnly(e.target.checked);
+              }}
+            />
+            ID Verified
+          </label>
+          <label
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
+              billOnly
+                ? "brand-pill border-[#124B43] font-semibold"
+                : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={billOnly}
+              onChange={(e) => {
+                setLoading(true);
+                setBillOnly(e.target.checked);
+              }}
+            />
+            Invoice Declared
+          </label>
+          <label
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
+              warrantyOnly
+                ? "brand-pill border-[#124B43] font-semibold"
+                : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={warrantyOnly}
+              onChange={(e) => {
+                setLoading(true);
+                setWarrantyOnly(e.target.checked);
+              }}
+            />
+            Under Warranty
+          </label>
+        </div>
+
+        {/* Min / Max Price Inputs + Sort */}
+        <div className="flex flex-wrap items-center gap-2 text-[13px]">
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              min={0}
+              step={1000}
+              inputMode="numeric"
+              value={minPrice}
+              onChange={(e) => {
+                setLoading(true);
+                setMinPrice(e.target.value);
+              }}
+              placeholder="Min ₹"
+              aria-label="Minimum price in rupees"
+              className="w-[92px] px-2.5 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] tabular-nums focus:outline-none focus:border-[#124B43]"
+            />
+            <span className="text-[#667570]">–</span>
+            <input
+              type="number"
+              min={0}
+              step={1000}
+              inputMode="numeric"
+              value={maxPrice}
+              onChange={(e) => {
+                setLoading(true);
+                setMaxPrice(e.target.value);
+              }}
+              placeholder="Max ₹"
+              aria-label="Maximum price in rupees"
+              className="w-[96px] px-2.5 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] tabular-nums focus:outline-none focus:border-[#124B43]"
+            />
+          </div>
+          <select
+            value={sort}
+            onChange={(e) => {
+              setLoading(true);
+              setSort(e.target.value);
+            }}
+            aria-label="Sort listings"
+            className="px-3 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] font-medium focus:outline-none focus:border-[#124B43]"
+          >
+            <option value="newest">Newest first</option>
+            <option value="price-asc">Price: Low to High</option>
+            <option value="price-desc">Price: High to Low</option>
+          </select>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 text-[13px]">
-        <label className="flex items-center gap-2 text-[#4B5C57]">
-          <span>Max:</span>
-          <input
-            type="range"
-            min={15000}
-            max={150000}
-            step={5000}
-            value={maxPrice}
-            onChange={(e) => setMaxPrice(Number(e.target.value))}
-            className="w-28"
-            aria-label="Maximum price"
-          />
-          <span className="font-bold text-[#172522] tabular-nums min-w-[74px]">
-            {maxPrice >= 150000 ? "Any" : formatINR(maxPrice)}
+      {/* Category-Specific Filters powered by existing spec schema */}
+      {categorySelectSpecs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-1 text-[13px]">
+          <span className="text-[12px] font-semibold text-[#53615D]">
+            {CATEGORIES.find((c) => c.id === category)?.shortLabel} filters:
           </span>
-        </label>
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
-          aria-label="Sort listings"
-          className="px-3 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] font-medium focus:outline-none focus:border-[#124B43]"
-        >
-          <option value="newest">Newest first</option>
-          <option value="price-asc">Price: Low to High</option>
-          <option value="price-desc">Price: High to Low</option>
-        </select>
-      </div>
+          {categorySelectSpecs.slice(0, 3).map((field) => {
+            const isSelectedField = specKey === field.key;
+            return (
+              <select
+                key={field.key}
+                aria-label={`Filter by ${field.label}`}
+                value={isSelectedField ? specVal : ""}
+                onChange={(e) => {
+                  setLoading(true);
+                  const val = e.target.value;
+                  if (!val) {
+                    setSpecKey("");
+                    setSpecVal("");
+                  } else {
+                    setSpecKey(field.key);
+                    setSpecVal(val);
+                  }
+                }}
+                className={`px-2.5 py-1.5 rounded-[10px] border text-[13px] max-w-[230px] focus:outline-none focus:border-[#124B43] ${
+                  isSelectedField && specVal
+                    ? "border-[#124B43] bg-[#E9F1EE] text-[#124B43] font-semibold"
+                    : "border-[#CFD6CC] bg-white text-[#172522]"
+                }`}
+              >
+                <option value="">All {field.label}</option>
+                {field.options?.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 
   return (
-    <div className="max-w-[1240px] mx-auto px-4 py-6 sm:py-8 space-y-8">
-      {/* Compact Brand Hero */}
-      <section className="card-surface px-5 py-6 sm:px-8 sm:py-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-3 max-w-xl">
-          <h1 className="font-heading text-[28px] sm:text-[34px] font-extrabold text-[#172522] tracking-tight leading-[1.12]">
+    <div className="max-w-[1240px] mx-auto px-4 py-3.5 sm:py-4 space-y-4">
+      {/* Compact Brand Hero — tightened so product cards appear sooner */}
+      <section className="card-surface px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+        <div className="space-y-1.5 max-w-2xl">
+          <h1 className="font-heading text-[22px] sm:text-[26px] font-extrabold text-[#172522] tracking-tight leading-tight">
             Great tech. A second life.
           </h1>
-          <p className="text-[15px] sm:text-[16px] text-[#4B5C57] leading-relaxed">
+          <p className="text-[14px] text-[#4B5C57]">
             Discover pre-owned electronics from real people in Delhi NCR.
           </p>
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() =>
-                feedRef.current?.scrollIntoView({ behavior: "smooth" })
-              }
-              className="brand-btn px-5 py-2.5 rounded-[10px] text-[14px]"
-            >
-              Explore Gadgets
-            </button>
-            <Link
-              href="/sell"
-              className="brand-outline px-5 py-2.5 rounded-[10px] text-[14px]"
-            >
-              Sell Your Gadget
-            </Link>
-          </div>
         </div>
 
-        <ul className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-[13px] text-[#172522] lg:max-w-sm shrink-0">
-          {[
-            "Verified sellers",
-            "No dealers",
-            "No promoted listings",
-            "Transparent product info",
-          ].map((item) => (
-            <li key={item} className="flex items-center gap-2 font-medium">
-              <ShieldCheck className="w-4 h-4 text-[#124B43] shrink-0" />
-              <span>{item}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => feedRef.current?.scrollIntoView({ behavior: "smooth" })}
+            className="brand-btn px-4 py-2 rounded-[10px] text-[13px] sm:text-[14px]"
+          >
+            Explore Gadgets
+          </button>
+          <Link
+            href="/sell"
+            className="brand-outline px-4 py-2 rounded-[10px] text-[13px] sm:text-[14px]"
+          >
+            Sell Your Gadget
+          </Link>
+        </div>
       </section>
 
       {/* Search + Location + Category Strip */}
-      <section className="space-y-5">
+      <section className="space-y-2.5">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             fetchListings();
           }}
-          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 card-surface p-2"
+          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 card-surface p-1.5"
         >
           <div className="flex-1 flex items-center min-w-0 px-2">
             <Search className="w-[18px] h-[18px] text-[#667570] shrink-0" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search phones, laptops, cameras, consoles or sector..."
+              placeholder="Search laptops, mobiles, cameras, consoles or sector..."
               aria-label="Search pre-owned electronics"
-              className="flex-1 bg-transparent px-3 py-2 text-[14px] text-[#172522] placeholder-[#667570] focus:outline-none min-w-0"
+              className="flex-1 bg-transparent px-2.5 py-1.5 text-[14px] text-[#172522] placeholder-[#667570] focus:outline-none min-w-0"
             />
             {q && (
               <button
                 type="button"
-                onClick={() => setQ("")}
+                onClick={() => {
+                  setLoading(true);
+                  setQ("");
+                }}
                 aria-label="Clear search"
                 className="p-1.5 rounded-full text-[#667570] hover:bg-[#EFF2EB]"
               >
@@ -369,14 +476,17 @@ export function MarketplaceFeed({
             )}
           </div>
 
-          <div className="flex items-center gap-2 border-t sm:border-t-0 sm:border-l border-[#E3E7DF] pt-2 sm:pt-0 sm:pl-3">
-            <div className="flex-1 sm:flex-none flex items-center gap-1.5 text-[13px] font-medium text-[#172522] px-2">
+          <div className="flex items-center gap-2 border-t sm:border-t-0 sm:border-l border-[#E3E7DF] pt-1.5 sm:pt-0 sm:pl-2">
+            <div className="flex-1 sm:flex-none flex items-center gap-1 text-[13px] font-medium text-[#172522] px-1.5">
               <MapPin className="w-4 h-4 text-[#124B43] shrink-0" />
               <select
                 value={city}
-                onChange={(e) => setCity(e.target.value)}
+                onChange={(e) => {
+                  setLoading(true);
+                  setCity(e.target.value);
+                }}
                 aria-label="Select Delhi NCR city"
-                className="w-full sm:w-auto bg-transparent py-1.5 focus:outline-none font-semibold"
+                className="w-full sm:w-auto bg-transparent py-1 focus:outline-none font-semibold"
               >
                 <option value="All NCR">All Delhi NCR</option>
                 {NCR_CITIES.map((c) => (
@@ -388,56 +498,66 @@ export function MarketplaceFeed({
             </div>
             <button
               type="submit"
-              className="brand-btn px-5 py-2.5 rounded-[10px] text-[14px] shrink-0"
+              className="brand-btn px-4 py-2 rounded-[10px] text-[13px] sm:text-[14px] shrink-0"
             >
               Search
             </button>
           </div>
         </form>
 
-        {/* Category Icon Row */}
-        <div
-          className="flex items-center gap-2.5 overflow-x-auto scrollbar-none pb-1"
-          role="tablist"
-          aria-label="Product categories"
-        >
-          {EXPLORE_TILES.map((tile) => {
-            const Icon = ICON_MAP[tile.id] || LayoutGrid;
-            const active = category === tile.id;
-            return (
-              <button
-                key={tile.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setCategory(tile.id)}
-                className={`flex items-center gap-2 px-3.5 py-2.5 rounded-full border text-[13px] whitespace-nowrap transition shrink-0 ${
-                  active
-                    ? "bg-[#124B43] text-white border-[#124B43] font-semibold"
-                    : "bg-white text-[#172522] border-[#E3E7DF] hover:border-[#124B43] font-medium"
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" strokeWidth={1.9} />
-                <span>{tile.label}</span>
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Category Icon Row */}
+          <div
+            className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5 max-w-full"
+            role="tablist"
+            aria-label="Product categories"
+          >
+            {EXPLORE_TILES.map((tile) => {
+              const Icon = ICON_MAP[tile.id] || LayoutGrid;
+              const active = category === tile.id;
+              return (
+                <button
+                  key={tile.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleCategorySelect(tile.id)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[13px] whitespace-nowrap transition shrink-0 ${
+                    active
+                      ? "bg-[#124B43] text-white border-[#124B43] font-semibold"
+                      : "bg-white text-[#172522] border-[#E3E7DF] hover:border-[#124B43] font-medium"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+                  <span>{tile.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <ul className="hidden xl:flex items-center gap-3 text-[12px] text-[#53615D]">
+            {["ID Verified sellers", "No dealers", "No promoted ads"].map((t) => (
+              <li key={t} className="inline-flex items-center gap-1 font-medium">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#124B43]" />
+                {t}
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
-      {/* Main Listing Feed (Single clean grid — zero duplicates) */}
-      <section ref={feedRef} id="marketplace-feed" className="space-y-4 scroll-mt-20">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-heading text-[22px] font-bold text-[#172522] tracking-tight">
+      {/* Main Listing Feed */}
+      <section ref={feedRef} id="marketplace-feed" className="space-y-3 scroll-mt-28">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-baseline gap-2.5">
+            <h2 className="font-heading text-[18px] sm:text-[20px] font-bold text-[#172522] tracking-tight">
               {city === "All NCR" ? "Available across Delhi NCR" : `Available in ${city}`}
             </h2>
-            <p className="text-[13px] text-[#53615D] tabular-nums mt-0.5">
+            <span className="text-[13px] text-[#53615D] tabular-nums">
               {loading
-                ? "Updating results..."
+                ? "Updating..."
                 : `${listings.length} ${listings.length === 1 ? "listing" : "listings"}`}
-              {city !== "All NCR" ? ` in ${city}` : ""}
-            </p>
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -447,18 +567,18 @@ export function MarketplaceFeed({
                 onClick={resetFilters}
                 className="text-[13px] font-semibold text-[#124B43] hover:underline px-2 py-1"
               >
-                Reset all filters
+                Reset filters
               </button>
             )}
             <button
               type="button"
               onClick={() => setMobileFiltersOpen((v) => !v)}
-              className="md:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] border border-[#CFD6CC] bg-white text-[13px] font-semibold text-[#172522]"
+              className="md:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[13px] font-semibold text-[#172522]"
             >
               <SlidersHorizontal className="w-4 h-4" />
               Filters
               {activeFilterCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-[#124B43] text-white text-[11px]">
+                <span className="px-1.5 rounded-full bg-[#124B43] text-white text-[11px]">
                   {activeFilterCount}
                 </span>
               )}
@@ -467,13 +587,13 @@ export function MarketplaceFeed({
         </div>
 
         {/* Desktop filters */}
-        <div className="hidden md:block pb-3 border-b border-[#E3E7DF]">
+        <div className="hidden md:block pb-2.5 border-b border-[#E3E7DF]">
           {filterControls}
         </div>
 
         {/* Mobile collapsible filters */}
         {mobileFiltersOpen && (
-          <div className="md:hidden card-surface p-4 space-y-3">
+          <div className="md:hidden card-surface p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-[14px] font-semibold text-[#172522]">
                 Filter &amp; Sort
@@ -508,15 +628,15 @@ export function MarketplaceFeed({
           </div>
         )}
 
-        {/* Loading skeletons / Grid / Empty state */}
+        {/* Skeletons / Cards / Empty State (zero flicker during filter resets) */}
         {loading ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
             {Array.from({ length: 8 }).map((_, i) => (
               <ListingSkeleton key={i} />
             ))}
           </div>
         ) : listings.length > 0 ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
             {listings.map((item) => (
               <ListingCard
                 key={item.id}
@@ -526,7 +646,7 @@ export function MarketplaceFeed({
             ))}
           </div>
         ) : (
-          <div className="card-surface py-16 px-4 text-center space-y-3">
+          <div className="card-surface py-14 px-4 text-center space-y-3">
             <div className="font-heading text-[18px] font-bold text-[#172522]">
               {hasFilters
                 ? "No gadgets match your current filters"
@@ -534,7 +654,7 @@ export function MarketplaceFeed({
             </div>
             <p className="text-[14px] text-[#53615D] max-w-md mx-auto">
               {hasFilters
-                ? "Try broadening your search term, increasing the max price, or resetting filters."
+                ? "Try broadening your search term, adjusting the price range, or resetting filters."
                 : "Nivaar is ready for genuine pre-owned electronics from individual owners."}
             </p>
             <div className="flex flex-wrap justify-center gap-2.5 pt-1">

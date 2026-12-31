@@ -10,7 +10,7 @@ export function Navbar() {
   const { user, openAuthModal, openChatDrawer } = useApp();
 
   return (
-    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E3E7DF]">
+    <header className="bg-white/95 backdrop-blur-sm border-b border-[#E3E7DF]">
       <div className="max-w-[1240px] mx-auto px-4 h-16 flex items-center justify-between gap-3">
         <div className="flex items-center gap-6 min-w-0">
           <Link
@@ -87,7 +87,7 @@ export function Navbar() {
               {user.aadhaarVerified && (
                 <BadgeCheck
                   className="w-4 h-4 text-[#124B43] shrink-0"
-                  aria-label="Identity verified"
+                  aria-label="ID Verified"
                 />
               )}
             </Link>

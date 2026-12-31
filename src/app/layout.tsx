@@ -35,15 +35,19 @@ export default function RootLayout({
     <html lang="en" className={`${manrope.variable} ${inter.variable}`}>
       <body className="min-h-screen flex flex-col bg-[#F7F8F4] text-[#172522]">
         <AppProvider>
-          {isDemoMode && (
-            <div className="bg-[#124B43] text-white text-xs py-1.5 px-4 text-center font-medium">
-              <span className="inline-block px-1.5 py-0.5 mr-2 rounded bg-[#B9EA66] text-[#124B43] font-bold text-[10px] uppercase tracking-wide">
-                Demo
-              </span>
-              Preview sandbox — sample listings, simulated verification, reviews &amp; price bands for evaluation only.
-            </div>
-          )}
-          <Navbar />
+          <div className="sticky top-0 z-30">
+            {isDemoMode && (
+              <div className="bg-[#124B43] text-white text-[12px] leading-snug py-1.5 px-3 text-center font-medium border-b border-[#0D3832]">
+                <span className="inline-block px-1.5 py-0.5 mr-1.5 rounded bg-[#B9EA66] text-[#124B43] font-bold text-[10px] uppercase tracking-wide align-middle">
+                  Demo
+                </span>
+                <span>
+                  Sample listings, simulated verification &amp; prices — preview only.
+                </span>
+              </div>
+            )}
+            <Navbar />
+          </div>
           <main className="flex-1 w-full">{children}</main>
           <footer className="border-t border-[#E3E7DF] bg-white py-8 mt-14">
             <div className="max-w-[1240px] mx-auto px-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-[13px] text-[#53615D]">

@@ -226,7 +226,7 @@ function VerifyContent() {
         <div className="rounded-xl border border-[#008F6F]/40 bg-[#EAF8F4] p-6 text-center space-y-3">
           <BadgeCheck className="w-10 h-10 text-[#008F6F] mx-auto" />
           <div className="text-base font-bold text-[#124B43]">
-            Identity Verified
+            ID Verified
           </div>
           <p className="text-xs text-[#4B5C57] max-w-xs mx-auto">
             Your end-user account is verified. Identity digits and documents are

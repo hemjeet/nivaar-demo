@@ -317,7 +317,7 @@ export default function SellPage() {
         {user?.aadhaarVerified && (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold brand-pill">
             <BadgeCheck className="w-4 h-4" />
-            Identity Verified
+            ID Verified
           </span>
         )}
       </div>

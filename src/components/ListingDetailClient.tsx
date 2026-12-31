@@ -429,9 +429,16 @@ export function ListingDetailClient({
               )}
 
               {listing.photos.length > 0 && (
-                <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-md bg-[#172522]/80 text-white text-xs font-semibold tabular-nums">
-                  {photoIdx + 1} / {listing.photos.length} photos
-                </span>
+                <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
+                  {IS_DEMO && activePhoto?.startsWith("/seed/") && (
+                    <span className="px-2 py-1 rounded-md bg-[#172522]/75 text-white text-[11px] font-medium">
+                      Sample photo
+                    </span>
+                  )}
+                  <span className="px-2.5 py-1 rounded-md bg-[#172522]/80 text-white text-xs font-semibold tabular-nums">
+                    {photoIdx + 1} / {listing.photos.length} photos
+                  </span>
+                </div>
               )}
 
               {listing.billAvailable && (
@@ -496,14 +503,18 @@ export function ListingDetailClient({
             {legendOpen && (
               <div className="rounded-[10px] bg-[#E9F1EE] p-4 text-[13px] text-[#172522] space-y-2">
                 <div>
-                  <strong>Identity Verification:</strong> Confirms the seller completed
-                  account identity onboarding. Personal ID numbers and documents are never
-                  displayed publicly.
+                  <strong>ID Verified:</strong> Seller completed account identity
+                  onboarding. Personal ID numbers and documents are never displayed
+                  publicly.
                 </div>
                 <div>
-                  <strong>Ownership / Invoice:</strong> Shows whether the seller declared
-                  an original invoice. Inspect the redacted/original bill in person before
-                  paying.
+                  <strong>Invoice Declared:</strong> Seller indicated an original
+                  purchase invoice exists. Inspect the matching invoice during your
+                  in-person meetup before paying.
+                </div>
+                <div>
+                  <strong>Serial Provided:</strong> Seller entered the last 4
+                  characters as a reference — verify independently on-device at meetup.
                 </div>
                 <div>
                   <strong>Condition &amp; Specs:</strong> Seller-declared checklist. Nivaar
@@ -672,7 +683,7 @@ export function ListingDetailClient({
               {listing.seller.aadhaarVerified && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full brand-pill">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  Identity Verified
+                  ID Verified
                 </span>
               )}
               {listing.endUserDeclared && (
@@ -748,14 +759,14 @@ export function ListingDetailClient({
                   {listing.seller.aadhaarVerified && (
                     <BadgeCheck
                       className="w-4 h-4 text-[#124B43] shrink-0"
-                      aria-label="Identity verified"
+                      aria-label="ID Verified"
                     />
                   )}
                 </div>
                 <div className="text-[12px] text-[#53615D]">
                   {listing.seller.aadhaarVerified
-                    ? "Identity Verified · Documents kept private"
-                    : "Identity verification pending"}
+                    ? "ID Verified · Documents kept private"
+                    : "Verification Pending"}
                 </div>
               </div>
             </div>
