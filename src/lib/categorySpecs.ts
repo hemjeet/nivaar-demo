@@ -27,7 +27,7 @@ export const CATEGORY_REQUIRED_SPECS: Record<string, SpecFieldDef[]> = {
     { key: "stressTested", label: "Temp / Dead-Pixel Check", placeholder: "e.g. 66°C max FurMark / 0 dead pixels", type: "text", required: true },
   ],
   desktops: [
-    { key: "setupType", label: "Item Type", placeholder: "Select type", type: "select", options: ["Full Desktop / Tower", "All-in-One / Mini PC", "Keyboard / Mouse", "Router / Networking", "Printer / Scanner", "UPS / Dock / Accessory"], required: true },
+    { key: "setupType", label: "Item Type", placeholder: "Select type", type: "select", options: ["Full Desktop / Tower", "All-in-One / Mini PC", "Keyboard", "Mouse", "Keyboard / Mouse", "Router / Networking", "Printer / Scanner", "Webcam", "UPS / Dock / Accessory"], required: true },
     { key: "keySpecs", label: "CPU / Connectivity / Spec", placeholder: "e.g. i5-13400, 16GB RAM or Mechanical RGB", type: "text", required: true },
     { key: "usageHistory", label: "Usage History", placeholder: "Select history", type: "select", options: ["Light home use", "Office / work setup", "Personal gaming", "Disclosed heavy load"], required: true },
     { key: "accessoriesIncluded", label: "Cables / Power Included", placeholder: "e.g. Power cord, USB receiver, dongle", type: "text", required: true },

@@ -27,6 +27,7 @@ import {
   getSpecLabel,
   validateCategorySpecs,
 } from "@/lib/categorySpecs";
+import { getCategoryFormMeta } from "@/lib/categoryFormMeta";
 import type { RealisticPriceSuggestion } from "@/lib/pricing";
 import { useApp } from "@/components/AppProvider";
 
@@ -49,13 +50,14 @@ export default function SellPage() {
   const [uploading, setUploading] = useState<"photo" | "bill" | null>(null);
   const [error, setError] = useState("");
 
-  // Stage 1 — Category
+  // Stage 1 — Category & exact item type
   const [category, setCategory] = useState<string>("phones");
+  const [subType, setSubType] = useState<string>("Smartphone");
 
-  // Stage 2 — Product Information
-  const [brand, setBrand] = useState("Apple");
+  // Stage 2 — Product Information (starts clean/dynamic per category!)
+  const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
-  const [storage, setStorage] = useState("256GB");
+  const [storage, setStorage] = useState("");
   const [ram, setRam] = useState("");
   const [purchaseYear, setPurchaseYear] = useState(2024);
   const [imeiMasked, setImeiMasked] = useState("");
@@ -82,7 +84,7 @@ export default function SellPage() {
   const [billUrl, setBillUrl] = useState<string | null>(null);
 
   // Stage 6 — Price
-  const [priceInr, setPriceInr] = useState<number>(52000);
+  const [priceInr, setPriceInr] = useState<number>(35000);
   const [negotiable, setNegotiable] = useState(true);
   const [priceHint, setPriceHint] = useState<RealisticPriceSuggestion | null>(null);
 
@@ -93,14 +95,47 @@ export default function SellPage() {
   const [description, setDescription] = useState("");
   const [endUserDeclared, setEndUserDeclared] = useState(false);
 
-  const hasBatteryField = ["phones", "laptops", "audio"].includes(category);
+  const meta = getCategoryFormMeta(category);
+  const hasScreenField =
+    meta.hasScreen && !(meta.noScreenSubTypes || []).includes(subType);
+  const hasBatteryField = meta.hasBattery;
   const specDefs = getSpecFieldsForCategory(category);
   const specValidation = validateCategorySpecs(category, categorySpecs);
   const completedSpecCount = specDefs.length - specValidation.missing.length;
 
   const handleCategoryChange = (next: string) => {
+    const nextMeta = getCategoryFormMeta(next);
+    const defaultSub = nextMeta.subTypes[0] || "";
     setCategory(next);
-    setCategorySpecs({});
+    setSubType(defaultSub);
+    // Clear previous category fields so Apple / 256GB never leak into a Keyboard or Fridge!
+    setBrand("");
+    setModel("");
+    setStorage("");
+    setRam("");
+    setImeiMasked("");
+    setPriceInr(nextMeta.defaultPrice);
+    const initialSpecs: Record<string, string> = {};
+    if (nextMeta.subTypeSpecKey && defaultSub) {
+      initialSpecs[nextMeta.subTypeSpecKey] = defaultSub;
+    }
+    setCategorySpecs(initialSpecs);
+    const nextHasScreen =
+      nextMeta.hasScreen && !(nextMeta.noScreenSubTypes || []).includes(defaultSub);
+    setScreenCondition(nextHasScreen ? "Flawless" : "N/A (No screen)");
+  };
+
+  const handleSubTypeChange = (nextSub: string) => {
+    setSubType(nextSub);
+    if (meta.subTypeSpecKey) {
+      setCategorySpecs((prev) => ({
+        ...prev,
+        [meta.subTypeSpecKey as string]: nextSub,
+      }));
+    }
+    const nextHasScreen =
+      meta.hasScreen && !(meta.noScreenSubTypes || []).includes(nextSub);
+    setScreenCondition(nextHasScreen ? "Flawless" : "N/A (No screen)");
   };
 
   useEffect(() => {
@@ -180,7 +215,7 @@ export default function SellPage() {
   const validateStep = (n: number): string | null => {
     if (n === 2) {
       if (!brand.trim() || !model.trim() || !storage.trim()) {
-        return "Brand, Model, and Storage / Primary Spec are required.";
+        return `Brand, Model, and ${meta.primaryLabel} are required.`;
       }
     }
     if (n === 3 && !specValidation.ok) {
@@ -266,7 +301,7 @@ export default function SellPage() {
             ? `••••${imeiMasked.replace(/\s|-/g, "").slice(-4)}`
             : "",
           imeiChecked: false,
-          screenCondition,
+          screenCondition: hasScreenField ? screenCondition : "N/A (No screen)",
           bodyCondition,
           portsOk,
           previousRepairs,
@@ -431,6 +466,31 @@ export default function SellPage() {
                 </button>
               ))}
             </div>
+
+            {/* Dynamic Sub-Type Dropdown for the Selected Category */}
+            <div className="pt-2">
+              <label className="block space-y-1.5 text-[13px] max-w-md">
+                <span className="font-semibold text-[#172522]">
+                  What exactly are you selling?{" "}
+                  <span className="text-rose-600">*</span>
+                </span>
+                <select
+                  value={subType}
+                  onChange={(e) => handleSubTypeChange(e.target.value)}
+                  className="input-field font-medium"
+                >
+                  {meta.subTypes.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[12px] text-[#53615D]">
+                  Form fields in the next steps automatically adapt for{" "}
+                  <strong className="text-[#124B43]">{subType}</strong>.
+                </span>
+              </label>
+            </div>
           </div>
         )}
 
@@ -441,7 +501,8 @@ export default function SellPage() {
                 2. Product information
               </h2>
               <p className="text-[13px] text-[#53615D] mt-0.5">
-                Fields marked <span className="text-rose-600">*</span> are required.
+                Tailored for <strong className="text-[#124B43]">{subType}</strong> · Fields marked{" "}
+                <span className="text-rose-600">*</span> are required.
               </p>
             </div>
 
@@ -453,7 +514,7 @@ export default function SellPage() {
                 <input
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
-                  placeholder="Apple, Samsung, Sony, ASUS..."
+                  placeholder={meta.brandPlaceholder}
                   className="input-field"
                 />
               </label>
@@ -464,27 +525,27 @@ export default function SellPage() {
                 <input
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
-                  placeholder="e.g. iPhone 15 Pro, MacBook Air M2"
+                  placeholder={meta.modelPlaceholder}
                   className="input-field"
                 />
               </label>
               <label className="space-y-1.5 block">
                 <span className="font-semibold text-[#172522]">
-                  Storage / Primary Spec <span className="text-rose-600">*</span>
+                  {meta.primaryLabel} <span className="text-rose-600">*</span>
                 </span>
                 <input
                   value={storage}
                   onChange={(e) => setStorage(e.target.value)}
-                  placeholder="256GB, 12GB GDDR6X, 24.2MP..."
+                  placeholder={meta.primaryPlaceholder}
                   className="input-field"
                 />
               </label>
               <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">RAM / Variant</span>
+                <span className="font-semibold text-[#172522]">{meta.variantLabel}</span>
                 <input
                   value={ram}
                   onChange={(e) => setRam(e.target.value)}
-                  placeholder="8GB, 16GB (optional)"
+                  placeholder={meta.variantPlaceholder}
                   className="input-field"
                 />
               </label>
@@ -505,9 +566,7 @@ export default function SellPage() {
                 </select>
               </label>
               <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">
-                  Last 4 of Serial / IMEI (optional)
-                </span>
+                <span className="font-semibold text-[#172522]">{meta.serialLabel}</span>
                 <input
                   value={imeiMasked}
                   onChange={(e) => setImeiMasked(e.target.value)}
@@ -550,12 +609,17 @@ export default function SellPage() {
                   {field.type === "select" ? (
                     <select
                       value={categorySpecs[field.key] || ""}
-                      onChange={(e) =>
-                        setCategorySpecs((prev) => ({
-                          ...prev,
-                          [field.key]: e.target.value,
-                        }))
-                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (field.key === meta.subTypeSpecKey && val) {
+                          handleSubTypeChange(val);
+                        } else {
+                          setCategorySpecs((prev) => ({
+                            ...prev,
+                            [field.key]: val,
+                          }));
+                        }
+                      }}
                       className="input-field"
                     >
                       <option value="">{field.placeholder}</option>
@@ -569,12 +633,17 @@ export default function SellPage() {
                     <input
                       type={field.type === "number" ? "number" : "text"}
                       value={categorySpecs[field.key] || ""}
-                      onChange={(e) =>
-                        setCategorySpecs((prev) => ({
-                          ...prev,
-                          [field.key]: e.target.value,
-                        }))
-                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (field.key === meta.subTypeSpecKey && val) {
+                          handleSubTypeChange(val);
+                        } else {
+                          setCategorySpecs((prev) => ({
+                            ...prev,
+                            [field.key]: val,
+                          }));
+                        }
+                      }}
                       placeholder={field.placeholder}
                       className="input-field"
                     />
@@ -613,23 +682,25 @@ export default function SellPage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className={`grid grid-cols-1 ${hasScreenField ? "sm:grid-cols-2" : ""} gap-4`}>
+              {hasScreenField && (
+                <label className="space-y-1.5 block">
+                  <span className="font-semibold text-[#172522]">Screen Condition</span>
+                  <select
+                    value={screenCondition}
+                    onChange={(e) => setScreenCondition(e.target.value)}
+                    className="input-field"
+                  >
+                    <option>Flawless</option>
+                    <option>Minor micro-scratches</option>
+                    <option>Visible scratch</option>
+                    <option>Replaced / hairline crack</option>
+                    <option>N/A (No screen)</option>
+                  </select>
+                </label>
+              )}
               <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">Screen Condition</span>
-                <select
-                  value={screenCondition}
-                  onChange={(e) => setScreenCondition(e.target.value)}
-                  className="input-field"
-                >
-                  <option>Flawless</option>
-                  <option>Minor micro-scratches</option>
-                  <option>Visible scratch</option>
-                  <option>Replaced / hairline crack</option>
-                  <option>N/A (No screen)</option>
-                </select>
-              </label>
-              <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">Body / Frame</span>
+                <span className="font-semibold text-[#172522]">Body / Exterior Condition</span>
                 <select
                   value={bodyCondition}
                   onChange={(e) => setBodyCondition(e.target.value)}
@@ -695,7 +766,7 @@ export default function SellPage() {
                   checked={portsOk}
                   onChange={(e) => setPortsOk(e.target.checked)}
                 />
-                <span>All ports, sensors &amp; buttons tested OK</span>
+                <span>{meta.functionalCheckLabel}</span>
               </label>
               <label className="flex items-center gap-2.5 p-3 rounded-[10px] border border-amber-300 bg-amber-50 text-amber-900 cursor-pointer font-medium">
                 <input
@@ -711,7 +782,7 @@ export default function SellPage() {
               <input
                 value={defectsNote}
                 onChange={(e) => setDefectsNote(e.target.value)}
-                placeholder="e.g. authorized battery replaced in 2025"
+                placeholder="e.g. switch replaced, service done in 2025, authorized repair..."
                 className="input-field border-amber-300 bg-amber-50/40"
               />
             )}
@@ -737,7 +808,7 @@ export default function SellPage() {
                   : "Upload product photos (JPG / PNG / WebP)"}
               </div>
               <div className="text-[#53615D] text-xs">
-                Front ON · Back &amp; edges · Battery % screenshot ({photos.length}/6, max 5 MB each)
+                {meta.photoHint} ({photos.length}/6, max 5 MB each)
               </div>
               <input
                 type="file"
