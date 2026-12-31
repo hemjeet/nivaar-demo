@@ -419,7 +419,15 @@ export default function SellPage() {
                   }`}
                 >
                   <div className="font-heading font-bold text-[15px]">{c.shortLabel}</div>
-                  <div className="text-[12px] text-[#53615D] mt-0.5">{c.label}</div>
+                  <div className="text-[12px] text-[#53615D] mt-0.5">
+                    {c.id === "desktops"
+                      ? "Desktops, keyboards, mice, routers, printers, UPS & docks"
+                      : c.id === "audio"
+                        ? "Headphones, earbuds, smartwatches & speakers"
+                        : c.id === "appliances"
+                          ? "TVs, fridges, washing machines, ACs, microwaves & purifiers"
+                          : c.label}
+                  </div>
                 </button>
               ))}
             </div>

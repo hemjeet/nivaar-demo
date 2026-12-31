@@ -47,6 +47,26 @@ const EXPLORE_TILES = [
   ...CATEGORIES.map((c) => ({ id: c.id, label: c.shortLabel })),
 ];
 
+const QUICK_SUBCATEGORIES: Array<{
+  label: string;
+  category: string;
+  specKey: string;
+  specVal: string;
+}> = [
+  { label: "Keyboard & Mouse", category: "desktops", specKey: "setupType", specVal: "Keyboard / Mouse" },
+  { label: "Headphones", category: "audio", specKey: "deviceType", specVal: "Over-Ear Headphones" },
+  { label: "Earbuds", category: "audio", specKey: "deviceType", specVal: "Wireless Earbuds" },
+  { label: "Smartwatch", category: "audio", specKey: "deviceType", specVal: "Smartwatch" },
+  { label: "Monitor", category: "pc", specKey: "componentType", specVal: "Monitor" },
+  { label: "GPU", category: "pc", specKey: "componentType", specVal: "Graphics Card (GPU)" },
+  { label: "Router", category: "desktops", specKey: "setupType", specVal: "Router / Networking" },
+  { label: "Printer", category: "desktops", specKey: "setupType", specVal: "Printer / Scanner" },
+  { label: "Smart TV", category: "appliances", specKey: "applianceType", specVal: "Smart TV / LED TV" },
+  { label: "Fridge", category: "appliances", specKey: "applianceType", specVal: "Refrigerator / Fridge" },
+  { label: "Washing Machine", category: "appliances", specKey: "applianceType", specVal: "Washing Machine" },
+  { label: "AC", category: "appliances", specKey: "applianceType", specVal: "Air Conditioner (AC)" },
+];
+
 function ListingSkeleton() {
   return (
     <div className="card-surface overflow-hidden flex flex-col p-2 space-y-2.5">
@@ -547,6 +567,47 @@ export function MarketplaceFeed({
               </li>
             ))}
           </ul>
+        </div>
+
+        {/* Direct Quick Subcategory Chips (Keyboard, Mouse, Headphones, TV, Fridge, etc.) */}
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 max-w-full"
+          aria-label="Popular device types"
+        >
+          <span className="text-[12px] font-medium text-[#667570] pr-1 shrink-0">
+            Quick:
+          </span>
+          {QUICK_SUBCATEGORIES.map((sub) => {
+            const active =
+              category === sub.category &&
+              specKey === sub.specKey &&
+              specVal === sub.specVal;
+            return (
+              <button
+                key={sub.label}
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  setFetchError("");
+                  if (active) {
+                    setSpecKey("");
+                    setSpecVal("");
+                  } else {
+                    setCategory(sub.category);
+                    setSpecKey(sub.specKey);
+                    setSpecVal(sub.specVal);
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-md text-[12px] whitespace-nowrap transition shrink-0 border ${
+                  active
+                    ? "bg-[#E9F1EE] border-[#124B43] text-[#124B43] font-semibold"
+                    : "bg-[#F7F8F4] border-[#E3E7DF] text-[#4B5C57] hover:border-[#124B43] hover:text-[#172522]"
+                }`}
+              >
+                {sub.label}
+              </button>
+            );
+          })}
         </div>
       </section>
 
