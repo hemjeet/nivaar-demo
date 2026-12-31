@@ -35,6 +35,7 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
       {/* 1. Product Image */}
       <Link
         href={`/listings/${listing.id}`}
+        prefetch={true}
         className="block p-2 pb-0"
         aria-label={`View ${listing.title}`}
       >
@@ -104,7 +105,7 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
       {/* Card Body — Strict P1 Hierarchy */}
       <div className="p-3 pt-2.5 flex-1 flex flex-col gap-1">
         {/* 2. Product Title */}
-        <Link href={`/listings/${listing.id}`}>
+        <Link href={`/listings/${listing.id}`} prefetch={true}>
           <h3 className="c-title font-heading text-[15px] font-semibold text-[#172522] leading-snug line-clamp-2 min-h-[2.6em] transition">
             {listing.title}
           </h3>

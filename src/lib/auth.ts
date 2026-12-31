@@ -76,11 +76,19 @@ export const authUserSelect = {
   createdAt: true,
 } as const;
 
-export async function getCurrentUser() {
+/**
+ * Fast, zero-DB JWT session check for Server Components & read routes
+ * that only need `userId` / `username` without fetching the full User row.
+ */
+export async function getSession(): Promise<SessionPayload | null> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const session = await verifySessionToken(token);
+  return verifySessionToken(token);
+}
+
+export async function getCurrentUser() {
+  const session = await getSession();
   if (!session) return null;
   return prisma.user.findUnique({
     where: { id: session.userId },
