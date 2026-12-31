@@ -61,7 +61,7 @@ export async function PATCH(
       kind: "SYSTEM",
       body:
         parsed.data.status === "ACCEPTED"
-          ? `Offer of ${formatINR(msg.offerAmountInr ?? 0)} accepted. Please inspect in person at the agreed NCR Metro/Mall zone.`
+          ? `Offer of ${formatINR(msg.offerAmountInr ?? 0)} accepted. Please inspect in person at the agreed public Metro/Mall zone.`
           : `Offer of ${formatINR(msg.offerAmountInr ?? 0)} was declined.`,
     },
   });

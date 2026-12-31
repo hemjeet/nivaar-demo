@@ -65,7 +65,9 @@ export async function GET(req: NextRequest) {
     delete where.approvalStatus;
   }
 
-  if (city && city !== "All NCR") where.city = city;
+  if (city && city !== "All India" && city !== "All NCR") {
+    where.city = { equals: city, mode: "insensitive" };
+  }
   if (category && category !== "all") where.category = category;
   if (bill) where.billAvailable = true;
   if (warranty) where.warrantyActive = true;

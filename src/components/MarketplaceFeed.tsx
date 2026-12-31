@@ -11,6 +11,7 @@ import {
   Headphones,
   Laptop,
   LayoutGrid,
+  LocateFixed,
   MapPin,
   Monitor,
   Search,
@@ -21,7 +22,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { CATEGORIES, NCR_CITIES } from "@/lib/constants";
+import { CATEGORIES, INDIA_CITIES, normalizeDetectedCity } from "@/lib/constants";
 import { getSpecFieldsForCategory } from "@/lib/categorySpecs";
 import type { ListingDTO } from "@/lib/types";
 import { ListingCard } from "./ListingCard";
@@ -99,7 +100,12 @@ export function MarketplaceFeed({
 
   // Restore active filters cleanly from URL search params
   const [q, setQ] = useState(searchParams.get("q") || "");
-  const [city, setCity] = useState(searchParams.get("city") || "All NCR");
+  const [city, setCity] = useState(() => {
+    const paramCity = searchParams.get("city");
+    if (paramCity) return normalizeDetectedCity(paramCity);
+    return "All India";
+  });
+  const [detectingLoc, setDetectingLoc] = useState(false);
   const [category, setCategory] = useState(searchParams.get("category") || "all");
   const [billOnly, setBillOnly] = useState(searchParams.get("bill") === "true");
   const [warrantyOnly, setWarrantyOnly] = useState(
@@ -141,7 +147,7 @@ export function MarketplaceFeed({
 
   const buildParams = useCallback(() => {
     const sp = new URLSearchParams();
-    if (city !== "All NCR") sp.set("city", city);
+    if (city !== "All India" && city !== "All NCR") sp.set("city", city);
     if (category !== "all") sp.set("category", category);
     if (q.trim()) sp.set("q", q.trim());
     if (billOnly) sp.set("bill", "true");
@@ -265,7 +271,12 @@ export function MarketplaceFeed({
     setLoading(true);
     setFetchError("");
     setQ("");
-    setCity("All NCR");
+    setCity("All India");
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem("nivaar_city");
+      } catch {}
+    }
     setCategory("all");
     setBillOnly(false);
     setWarrantyOnly(false);
@@ -283,7 +294,7 @@ export function MarketplaceFeed({
 
   const hasFilters =
     q.trim().length > 0 ||
-    city !== "All NCR" ||
+    (city !== "All India" && city !== "All NCR") ||
     category !== "all" ||
     billOnly ||
     warrantyOnly ||
@@ -307,7 +318,7 @@ export function MarketplaceFeed({
     Boolean(ramFilter),
     Boolean(minBattery),
     Boolean(specVal),
-    city !== "All NCR",
+    city !== "All India" && city !== "All NCR",
   ].filter(Boolean).length;
 
   const filterControls = (
@@ -544,6 +555,70 @@ export function MarketplaceFeed({
     </div>
   );
 
+  const handleDetectLocation = async () => {
+    setDetectingLoc(true);
+    const applyDetected = (detected: string, label: string) => {
+      const norm = normalizeDetectedCity(detected);
+      if (!norm) {
+        showToast("Could not detect your city — please pick one manually.");
+        return;
+      }
+      setLoading(true);
+      setCity(norm);
+      try {
+        window.localStorage.setItem("nivaar_city", norm);
+      } catch {}
+      showToast(`Location set to ${norm}${label}`);
+    };
+
+    try {
+      if (typeof navigator !== "undefined" && navigator.geolocation) {
+        const coords = await new Promise<GeolocationCoordinates | null>((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve(pos.coords),
+            () => resolve(null),
+            { timeout: 6000, maximumAge: 300000 }
+          );
+        });
+        if (coords) {
+          const res = await fetch(
+            `/api/location/detect?lat=${coords.latitude}&lon=${coords.longitude}`,
+            { cache: "no-store" }
+          );
+          if (res.ok) {
+            const data = await res.json();
+            if (data.city) {
+              applyDetected(data.city, data.locality ? ` (${data.locality})` : "");
+              return;
+            }
+          }
+        }
+      }
+
+      const ipRes = await fetch("/api/location/detect", { cache: "no-store" });
+      if (ipRes.ok) {
+        const data = await ipRes.json();
+        if (data.city) {
+          applyDetected(data.city, "");
+          return;
+        }
+      }
+      showToast("Couldn't auto-detect your city. Select it from the dropdown.");
+    } catch {
+      showToast("Location check failed. Select your city manually.");
+    } finally {
+      setDetectingLoc(false);
+    }
+  };
+
+  useEffect(() => {
+    if (searchParams.get("city")) return;
+    try {
+      const saved = window.localStorage.getItem("nivaar_city");
+      if (saved) setCity(saved);
+    } catch {}
+  }, [searchParams]);
+
   return (
     <div className="max-w-[1240px] mx-auto px-4 py-3.5 sm:py-4 space-y-4">
       {/* Compact Brand Hero — tightened so product cards appear sooner */}
@@ -553,7 +628,7 @@ export function MarketplaceFeed({
             Buy &amp; sell marketplace
           </h1>
           <p className="text-[14px] text-[#4B5C57]">
-            Pre-owned electronics from verified owners in Delhi NCR. Zero dealers, zero ads.
+            Pre-owned electronics from verified owners across India. Zero dealers, zero ads.
           </p>
         </div>
 
@@ -613,20 +688,41 @@ export function MarketplaceFeed({
               <select
                 value={city}
                 onChange={(e) => {
+                  const next = e.target.value;
                   setLoading(true);
-                  setCity(e.target.value);
+                  setCity(next);
+                  try {
+                    if (next === "All India") window.localStorage.removeItem("nivaar_city");
+                    else window.localStorage.setItem("nivaar_city", next);
+                  } catch {}
                 }}
-                aria-label="Select Delhi NCR city"
+                aria-label="Select city in India"
                 className="w-full sm:w-auto bg-transparent py-1 focus:outline-none font-semibold"
               >
-                <option value="All NCR">All Delhi NCR</option>
-                {NCR_CITIES.map((c) => (
+                <option value="All India">All India</option>
+                {city !== "All India" &&
+                  !INDIA_CITIES.some((c) => c === city) && (
+                    <option value={city}>{city}</option>
+                  )}
+                {INDIA_CITIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
               </select>
             </div>
+            <button
+              type="button"
+              onClick={handleDetectLocation}
+              disabled={detectingLoc}
+              title="Detect my city (exact GPS is never saved)"
+              aria-label="Detect my city"
+              className="p-2 rounded-lg text-[#124B43] hover:bg-[#E9F1EE] transition shrink-0"
+            >
+              <LocateFixed
+                className={`w-4 h-4 ${detectingLoc ? "animate-pulse" : ""}`}
+              />
+            </button>
             <button
               type="submit"
               className="brand-btn px-4 py-2 rounded-[10px] text-[13px] sm:text-[14px] shrink-0"
@@ -723,7 +819,9 @@ export function MarketplaceFeed({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-baseline gap-2.5">
             <h2 className="font-heading text-[18px] sm:text-[20px] font-bold text-[#172522] tracking-tight">
-              {city === "All NCR" ? "Available across Delhi NCR" : `Available in ${city}`}
+              {city === "All India" || city === "All NCR"
+                ? "Available across India"
+                : `Available in ${city}`}
             </h2>
             <span className="text-[13px] text-[#53615D] tabular-nums">
               {loading
@@ -822,7 +920,7 @@ export function MarketplaceFeed({
             <div className="font-heading text-[18px] font-bold text-[#172522]">
               {hasFilters
                 ? "No gadgets match your current filters"
-                : "Be the first to list in Delhi NCR"}
+                : "Be the first to list in India"}
             </div>
             <p className="text-[14px] text-[#53615D] max-w-md mx-auto">
               {hasFilters

@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser, authUserSelect } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { NCR_CITIES } from "@/lib/constants";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -10,7 +9,7 @@ export async function GET() {
 }
 
 const patchSchema = z.object({
-  city: z.enum(NCR_CITIES).optional(),
+  city: z.string().trim().min(2).max(60).optional(),
   name: z.string().trim().min(2).max(60).optional(),
 });
 

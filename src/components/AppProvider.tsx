@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
-import { NCR_CITIES } from "@/lib/constants";
+import { INDIA_CITIES } from "@/lib/constants";
 import type { PublicUserDTO } from "@/lib/types";
 import { ChatDrawer } from "./ChatDrawer";
 
@@ -65,7 +65,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [regPhone, setRegPhone] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
-  const [regCity, setRegCity] = useState<(typeof NCR_CITIES)[number]>("Delhi");
+  const [regCity, setRegCity] = useState<string>("Delhi");
   const [regEndUser, setRegEndUser] = useState(false);
   const [regAgeConfirmed, setRegAgeConfirmed] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -347,13 +347,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                       />
                     </label>
                     <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">NCR City *</span>
+                      <span className="font-semibold text-[#2C2C2D]">City *</span>
                       <select
                         value={regCity}
-                        onChange={(e) => setRegCity(e.target.value as (typeof NCR_CITIES)[number])}
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] bg-white focus:outline-none focus:border-[#008F6F]"
+                        onChange={(e) => setRegCity(e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] bg-white focus:outline-none focus:border-[#124B43]"
                       >
-                        {NCR_CITIES.map((c) => (
+                        {INDIA_CITIES.map((c) => (
                           <option key={c} value={c}>
                             {c}
                           </option>

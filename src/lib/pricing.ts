@@ -148,10 +148,10 @@ export function suggestRealisticPrice(input: {
     } else if (input.askingPrice > high * 1.15) {
       verdict = "ABOVE_MARKET";
       verdictMessage =
-        "Above typical NCR resale value. Realistic pricing gets ~3× more genuine offers.";
+        "Above typical resale value. Realistic pricing gets ~3× more genuine offers.";
     } else {
       verdict = "FAIR";
-      verdictMessage = "Realistic price within the current Delhi NCR range.";
+      verdictMessage = "Realistic price within the estimated Indian resale range.";
     }
   }
 

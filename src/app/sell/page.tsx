@@ -9,6 +9,7 @@ import {
   Camera,
   CheckCircle2,
   FileText,
+  LocateFixed,
   MapPin,
   ShieldCheck,
   Trash2,
@@ -18,9 +19,10 @@ import {
   CATEGORIES,
   CATEGORY_LABEL_MAP,
   CONDITION_GRADES,
-  MEETUP_ZONES,
-  NCR_CITIES,
+  INDIA_CITIES,
   formatINR,
+  getMeetupZonesForCity,
+  normalizeDetectedCity,
 } from "@/lib/constants";
 import {
   getSpecFieldsForCategory,
@@ -87,10 +89,12 @@ export default function SellPage() {
   const [negotiable, setNegotiable] = useState(true);
   const [priceHint, setPriceHint] = useState<RealisticPriceSuggestion | null>(null);
 
-  // Stage 7 — Preview, Meetup & Declaration
-  const [city, setCity] = useState<string>("Gurugram");
+  // Stage 7 — Preview, Meetup & Declaration (supports any Indian city!)
+  const [city, setCity] = useState<string>("Delhi");
+  const [customCityMode, setCustomCityMode] = useState(false);
+  const [detectingLoc, setDetectingLoc] = useState(false);
   const [locality, setLocality] = useState("");
-  const [meetupZone, setMeetupZone] = useState(MEETUP_ZONES.Gurugram[0]);
+  const [meetupZone, setMeetupZone] = useState(getMeetupZonesForCity("Delhi")[0]);
   const [description, setDescription] = useState("");
   const [endUserDeclared, setEndUserDeclared] = useState(false);
 
@@ -1085,32 +1089,126 @@ export default function SellPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">NCR City</span>
-                <select
-                  value={city}
-                  onChange={(e) => {
-                    const nextCity = e.target.value;
-                    setCity(nextCity);
-                    setMeetupZone(MEETUP_ZONES[nextCity]?.[0] || "");
-                  }}
-                  className="input-field"
-                >
-                  {NCR_CITIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="space-y-1.5 block">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#172522]">
+                    City <span className="text-rose-600">*</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={detectingLoc}
+                    onClick={async () => {
+                      setDetectingLoc(true);
+                      try {
+                        let resolvedCity = "";
+                        let resolvedLocality = "";
+                        if (typeof navigator !== "undefined" && navigator.geolocation) {
+                          const coords = await new Promise<GeolocationCoordinates | null>((resolve) => {
+                            navigator.geolocation.getCurrentPosition(
+                              (pos) => resolve(pos.coords),
+                              () => resolve(null),
+                              { timeout: 6000, maximumAge: 300000 }
+                            );
+                          });
+                          if (coords) {
+                            const r = await fetch(
+                              `/api/location/detect?lat=${coords.latitude}&lon=${coords.longitude}`,
+                              { cache: "no-store" }
+                            );
+                            if (r.ok) {
+                              const d = await r.json();
+                              resolvedCity = d.city || "";
+                              resolvedLocality = d.locality || "";
+                            }
+                          }
+                        }
+                        if (!resolvedCity) {
+                          const r = await fetch("/api/location/detect", { cache: "no-store" });
+                          if (r.ok) {
+                            const d = await r.json();
+                            resolvedCity = d.city || "";
+                          }
+                        }
+                        if (resolvedCity) {
+                          const norm = normalizeDetectedCity(resolvedCity);
+                          const isListed = INDIA_CITIES.some((c) => c === norm);
+                          setCustomCityMode(!isListed);
+                          setCity(norm);
+                          setMeetupZone(getMeetupZonesForCity(norm)[0] || "");
+                          if (resolvedLocality && !locality) setLocality(resolvedLocality);
+                          showToast(`Detected city: ${norm}`);
+                        } else {
+                          showToast("Couldn't detect city — select or type it below.");
+                        }
+                      } catch {
+                        showToast("Location check failed — enter city manually.");
+                      } finally {
+                        setDetectingLoc(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#124B43] hover:underline"
+                  >
+                    <LocateFixed className="w-3.5 h-3.5" />
+                    {detectingLoc ? "Detecting..." : "Use my location"}
+                  </button>
+                </div>
+                {customCityMode ? (
+                  <div className="flex gap-1.5">
+                    <input
+                      value={city}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCity(val);
+                        setMeetupZone(getMeetupZonesForCity(val)[0] || "");
+                      }}
+                      placeholder="Enter your city"
+                      className="input-field"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomCityMode(false);
+                        setCity("Delhi");
+                        setMeetupZone(getMeetupZonesForCity("Delhi")[0]);
+                      }}
+                      className="px-2.5 rounded-[10px] border border-[#CFD6CC] text-[12px] text-[#53615D] shrink-0"
+                    >
+                      List
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    value={INDIA_CITIES.some((c) => c === city) ? city : "__other__"}
+                    onChange={(e) => {
+                      if (e.target.value === "__other__") {
+                        setCustomCityMode(true);
+                        setCity("");
+                        setMeetupZone(getMeetupZonesForCity("")[0]);
+                      } else {
+                        const nextCity = e.target.value;
+                        setCity(nextCity);
+                        setMeetupZone(getMeetupZonesForCity(nextCity)[0] || "");
+                      }
+                    }}
+                    className="input-field"
+                  >
+                    {INDIA_CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                    <option value="__other__">Other Indian city...</option>
+                  </select>
+                )}
+              </div>
               <label className="space-y-1.5 block">
                 <span className="font-semibold text-[#172522]">
-                  Approximate Locality / Sector <span className="text-rose-600">*</span>
+                  Approximate Locality / Area <span className="text-rose-600">*</span>
                 </span>
                 <input
                   value={locality}
                   onChange={(e) => setLocality(e.target.value)}
-                  placeholder="e.g. DLF Phase 3, Sector 62, GK-2"
+                  placeholder="e.g. Indiranagar, Bandra West, Sector 62..."
                   className="input-field"
                 />
               </label>
@@ -1124,7 +1222,7 @@ export default function SellPage() {
                   onChange={(e) => setMeetupZone(e.target.value)}
                   className="input-field"
                 >
-                  {(MEETUP_ZONES[city] || []).map((z) => (
+                  {getMeetupZonesForCity(city).map((z) => (
                     <option key={z} value={z}>
                       {z}
                     </option>

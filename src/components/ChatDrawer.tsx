@@ -176,7 +176,7 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
           <div>
             <h2 className="text-sm font-bold text-[#141414]">Chats &amp; Offers</h2>
             <p className="text-xs text-[#73767C]">
-              Persistent NCR buyer–seller inbox
+              Persistent buyer–seller inbox
             </p>
           </div>
           <div className="flex items-center gap-2">

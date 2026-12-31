@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { NCR_CITIES, CONDITION_GRADES } from "./constants";
+import { CONDITION_GRADES } from "./constants";
+
+const cityField = z
+  .string()
+  .trim()
+  .min(2, "Please enter or select your city")
+  .max(60, "City name is too long");
 
 const safeMediaUrl = z
   .string()
@@ -65,7 +71,7 @@ export const createListingSchema = z.object({
       message: "You must confirm you are an individual owner — not a dealer or broker.",
     }),
   }),
-  city: z.enum(NCR_CITIES),
+  city: cityField,
   locality: z.string().trim().min(2, "Locality/sector is required").max(80),
   meetupZone: z.string().trim().min(2, "Pick a safe public meetup zone").max(120),
   photos: z.array(safeMediaUrl).max(6).default([]),
@@ -85,7 +91,7 @@ export const otpLoginSchema = z.object({
   otp: z.string().trim().length(6, "Enter the 6-digit OTP"),
   sessionId: z.string().trim().optional(),
   name: z.string().trim().min(2).max(60).optional(),
-  city: z.enum(NCR_CITIES).optional(),
+  city: cityField.optional(),
 });
 
 export const registerSchema = z.object({
@@ -110,7 +116,7 @@ export const registerSchema = z.object({
     .min(8, "Password must be at least 8 characters")
     .max(72)
     .regex(/^(?=.*[A-Za-z])(?=.*\d).+$/, "Password must include at least one letter and one number"),
-  city: z.enum(NCR_CITIES),
+  city: cityField,
   endUserOnly: z.literal(true, {
     errorMap: () => ({
       message: "Confirm you are registering as an individual end-user, not a dealer.",

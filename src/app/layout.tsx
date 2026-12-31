@@ -21,9 +21,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Nivaar — Verified Pre-Owned Electronics in Delhi NCR",
+  title: "Nivaar — Verified Pre-Owned Electronics in India",
   description:
-    "Hyperlocal, trust-first C2C marketplace exclusively for pre-owned electronics across Delhi, Gurugram, Noida, Greater Noida, Faridabad, and Ghaziabad.",
+    "Hyperlocal, trust-first C2C marketplace exclusively for pre-owned electronics across India.",
 };
 
 export default function RootLayout({
@@ -64,11 +64,11 @@ export default function RootLayout({
                     className="h-5 w-auto object-contain"
                   />
                   <span className="text-[#53615D] font-normal">
-                    — Pre-owned electronics in Delhi NCR
+                    — Pre-owned electronics across India
                   </span>
                 </div>
                 <div>
-                  Delhi · Gurugram · Noida · Greater Noida · Faridabad · Ghaziabad
+                  Delhi NCR · Mumbai · Bengaluru · Hyderabad · Pune · Chennai · Kolkata &amp; more
                 </div>
               </div>
 

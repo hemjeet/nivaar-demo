@@ -1,13 +1,73 @@
-export const NCR_CITIES = [
+export const INDIA_CITIES = [
+  "Ahmedabad",
+  "Bengaluru",
+  "Bhopal",
+  "Bhubaneswar",
+  "Chandigarh",
+  "Chennai",
+  "Coimbatore",
+  "Dehradun",
   "Delhi",
-  "Gurugram",
-  "Noida",
-  "Greater Noida",
   "Faridabad",
   "Ghaziabad",
+  "Goa",
+  "Greater Noida",
+  "Gurugram",
+  "Guwahati",
+  "Hyderabad",
+  "Indore",
+  "Jaipur",
+  "Kanpur",
+  "Kochi",
+  "Kolkata",
+  "Lucknow",
+  "Mohali",
+  "Mumbai",
+  "Mysuru",
+  "Nagpur",
+  "Navi Mumbai",
+  "Noida",
+  "Patna",
+  "Pune",
+  "Surat",
+  "Thane",
+  "Vadodara",
+  "Visakhapatnam",
 ] as const;
 
-export type NCRCity = (typeof NCR_CITIES)[number];
+export const NCR_CITIES = INDIA_CITIES;
+export type IndiaCity = string;
+
+const CITY_ALIASES: Record<string, string> = {
+  bangalore: "Bengaluru",
+  "new delhi": "Delhi",
+  "delhi ncr": "Delhi",
+  gurgaon: "Gurugram",
+  bombay: "Mumbai",
+  calcutta: "Kolkata",
+  madras: "Chennai",
+  cochin: "Kochi",
+  mysore: "Mysuru",
+  baroda: "Vadodara",
+  vizag: "Visakhapatnam",
+  panaji: "Goa",
+  "greater noida west": "Greater Noida",
+};
+
+/**
+ * Normalizes reverse-geocoded or IP-detected Indian city names
+ * to match Nivaar's curated city list when possible.
+ */
+export function normalizeDetectedCity(raw?: string | null): string {
+  if (!raw) return "";
+  const clean = decodeURIComponent(raw).trim();
+  if (!clean) return "";
+  const lower = clean.toLowerCase();
+  if (CITY_ALIASES[lower]) return CITY_ALIASES[lower];
+  const exact = INDIA_CITIES.find((c) => c.toLowerCase() === lower);
+  if (exact) return exact;
+  return clean;
+}
 
 export const CATEGORIES = [
   { id: "phones", label: "Smartphones & Tablets", shortLabel: "Phones", bg: "#EAF8F4" },
@@ -69,7 +129,97 @@ export const MEETUP_ZONES: Record<string, string[]> = {
     "Pacific Mall, Kaushambi",
     "Gaur Central Mall, RDC",
   ],
+  Mumbai: [
+    "BKC / Jio World Drive Plaza",
+    "Phoenix Marketcity, Kurla",
+    "Infinity Mall, Malad",
+    "R City Mall, Ghatkopar",
+    "Andheri Metro Concourse",
+  ],
+  Thane: [
+    "Viviana Mall Atrium",
+    "Korum Mall Plaza",
+    "Thane Railway Station (West) Plaza",
+  ],
+  "Navi Mumbai": [
+    "Inorbit Mall, Vashi",
+    "Seawoods Grand Central Mall",
+    "Nexus Mall, Nerul",
+  ],
+  Pune: [
+    "Phoenix Marketcity, Viman Nagar",
+    "Pavillion Mall, SB Road",
+    "Seasons Mall, Magarpatta",
+    "Westend Mall, Aundh",
+  ],
+  Bengaluru: [
+    "Orion Mall, Malleshwaram",
+    "Phoenix Marketcity, Whitefield",
+    "Indiranagar Metro Plaza",
+    "UB City Courtyard",
+    "Forum South, Konanakunte",
+  ],
+  Hyderabad: [
+    "Inorbit Mall, Madhapur",
+    "GVK One Mall, Banjara Hills",
+    "Hitec City Metro Plaza",
+    "Sarath City Capital Mall",
+  ],
+  Chennai: [
+    "Express Avenue Mall",
+    "Phoenix Marketcity, Velachery",
+    "VR Chennai, Anna Nagar",
+    "Guindy Metro Plaza",
+  ],
+  Kolkata: [
+    "South City Mall Atrium",
+    "Quest Mall, Park Circus",
+    "City Centre, Salt Lake",
+    "Park Street Metro Concourse",
+  ],
+  Ahmedabad: [
+    "AlphaOne / Ahmedabad One Mall",
+    "Palladium Mall, Thaltej",
+    "SG Highway Public Plaza",
+  ],
+  Jaipur: [
+    "World Trade Park (WTP), Malviya Nagar",
+    "GT Central Mall",
+    "Vaishali Nagar Main Plaza",
+  ],
+  Chandigarh: [
+    "Elante Mall Atrium",
+    "Sector 17 Plaza",
+    "Bestech Square, Mohali",
+  ],
+  Lucknow: [
+    "Phoenix Palassio, Gomti Nagar",
+    "Lulu Mall Atrium",
+    "Hazratganj Metro Plaza",
+  ],
+  Indore: [
+    "Treasure Island Mall, MG Road",
+    "Phoenix Citadel Mall",
+    "C21 Mall, Vijay Nagar",
+  ],
+  Kochi: [
+    "Lulu Mall, Edappally",
+    "Centre Square Mall, MG Road",
+    "Edappally Metro Concourse",
+  ],
 };
+
+export const DEFAULT_MEETUP_ZONES = [
+  "Nearest Metro / Railway Station (CCTV area)",
+  "Popular Shopping Mall Atrium / Food Court",
+  "Busy Café or Commercial Market Plaza",
+  "Public Civic / Police Assistance Point",
+];
+
+export function getMeetupZonesForCity(city: string): string[] {
+  const key = normalizeDetectedCity(city);
+  return MEETUP_ZONES[key] || DEFAULT_MEETUP_ZONES;
+}
 
 export const CONDITION_GRADES = ["Like New", "Good", "Fair"] as const;
 
