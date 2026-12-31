@@ -12,10 +12,12 @@ import {
   Laptop,
   LayoutGrid,
   MapPin,
+  Monitor,
   Search,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
+  Tv,
   X,
   Zap,
 } from "lucide-react";
@@ -33,9 +35,11 @@ const ICON_MAP: Record<
   phones: Smartphone,
   laptops: Laptop,
   pc: Cpu,
+  desktops: Monitor,
   audio: Headphones,
   cameras: Camera,
   gaming: Gamepad2,
+  appliances: Tv,
 };
 
 const EXPLORE_TILES = [
@@ -457,7 +461,7 @@ export function MarketplaceFeed({
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search laptops, mobiles, cameras, consoles or sector..."
+              placeholder="Search laptops, mobiles, desktops, TVs, fridges or sector..."
               aria-label="Search pre-owned electronics"
               className="flex-1 bg-transparent px-2.5 py-1.5 text-[14px] text-[#172522] placeholder-[#667570] focus:outline-none min-w-0"
             />

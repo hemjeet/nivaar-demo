@@ -26,6 +26,18 @@ export const CATEGORY_REQUIRED_SPECS: Record<string, SpecFieldDef[]> = {
     { key: "usageHistory", label: "Usage History", placeholder: "Select history", type: "select", options: ["Personal gaming only", "Office / design work", "Light home use", "Disclosed heavy load"], required: true },
     { key: "stressTested", label: "Temp / Dead-Pixel Check", placeholder: "e.g. 66°C max FurMark / 0 dead pixels", type: "text", required: true },
   ],
+  desktops: [
+    { key: "setupType", label: "Item Type", placeholder: "Select type", type: "select", options: ["Full Desktop / Tower", "All-in-One / Mini PC", "Keyboard / Mouse", "Router / Networking", "Printer / Scanner", "UPS / Dock / Accessory"], required: true },
+    { key: "keySpecs", label: "CPU / Connectivity / Spec", placeholder: "e.g. i5-13400, 16GB RAM or Mechanical RGB", type: "text", required: true },
+    { key: "usageHistory", label: "Usage History", placeholder: "Select history", type: "select", options: ["Light home use", "Office / work setup", "Personal gaming", "Disclosed heavy load"], required: true },
+    { key: "accessoriesIncluded", label: "Cables / Power Included", placeholder: "e.g. Power cord, USB receiver, dongle", type: "text", required: true },
+  ],
+  appliances: [
+    { key: "applianceType", label: "Appliance Type", placeholder: "Select type", type: "select", options: ["Smart TV / LED TV", "Refrigerator / Fridge", "Washing Machine", "Air Conditioner (AC)", "Microwave / Kitchen", "Air / Water Purifier", "Other Home Electronics"], required: true },
+    { key: "capacitySize", label: "Size / Capacity", placeholder: 'e.g. 55" 4K, 260L, 7kg, 1.5 Ton', type: "text", required: true },
+    { key: "energyRating", label: "Star / Efficiency Rating", placeholder: "Select rating", type: "select", options: ["5 Star", "4 Star", "3 Star", "N/A / Not listed"], required: true },
+    { key: "workingCondition", label: "Functional Check", placeholder: "e.g. Cools fast, remote included, zero leaks", type: "text", required: true },
+  ],
   audio: [
     { key: "deviceType", label: "Device Type", placeholder: "Select type", type: "select", options: ["Over-Ear Headphones", "Wireless Earbuds", "Smartwatch", "Bluetooth Speaker"], required: true },
     { key: "fitSize", label: "Size / Strap / Fit", placeholder: "e.g. 49mm Alpine Loop or Standard", type: "text", required: true },

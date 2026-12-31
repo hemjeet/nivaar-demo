@@ -46,9 +46,11 @@ const CATEGORY_FALLBACK: Record<string, number> = {
   phones: 45000,
   laptops: 60000,
   pc: 36000,
+  desktops: 28000,
   audio: 20000,
   cameras: 55000,
   gaming: 38000,
+  appliances: 22000,
 };
 
 export function suggestRealisticPrice(input: {

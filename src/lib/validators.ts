@@ -26,7 +26,16 @@ const safeBillUrl = z
   );
 
 export const createListingSchema = z.object({
-  category: z.enum(["phones", "laptops", "pc", "audio", "cameras", "gaming"]),
+  category: z.enum([
+    "phones",
+    "laptops",
+    "pc",
+    "desktops",
+    "audio",
+    "cameras",
+    "gaming",
+    "appliances",
+  ]),
   brand: z.string().trim().min(1, "Brand is required").max(60),
   model: z.string().trim().min(1, "Model is required").max(100),
   title: z.string().trim().min(4, "Title must be at least 4 characters").max(120),
