@@ -419,10 +419,10 @@ export function MarketplaceFeed({
       <section className="card-surface px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
         <div className="space-y-1.5 max-w-2xl">
           <h1 className="font-heading text-[22px] sm:text-[26px] font-extrabold text-[#172522] tracking-tight leading-tight">
-            Great tech. A second life.
+            Buy &amp; sell tech, minus the risk.
           </h1>
           <p className="text-[14px] text-[#4B5C57]">
-            Discover pre-owned electronics from real people in Delhi NCR.
+            Verified owners across Delhi NCR. Zero dealers, zero ads.
           </p>
         </div>
 
