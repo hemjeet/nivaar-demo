@@ -255,17 +255,34 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
                   </div>
                 </div>
               </Link>
-              <button
-                onClick={() => {
-                  setOfferAmount(
-                    String(Math.round((activeThread.listing.priceInr * 0.94) / 500) * 500)
-                  );
-                  setOfferOpen((v) => !v);
-                }}
-                className="brand-btn px-3 py-1.5 rounded-md text-xs font-bold shrink-0"
-              >
-                Offer ₹
-              </button>
+              {activeThread.listing.status === "ACTIVE" &&
+              activeThread.listing.negotiable !== false ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOfferAmount(
+                      String(Math.round((activeThread.listing.priceInr * 0.94) / 500) * 500)
+                    );
+                    setOfferOpen((v) => !v);
+                  }}
+                  className="brand-btn px-3 py-1.5 rounded-md text-xs font-bold shrink-0"
+                >
+                  Offer ₹
+                </button>
+              ) : (
+                <span
+                  className="px-2.5 py-1 rounded-md bg-[#EFF2EB] text-[#53615D] text-[11px] font-medium shrink-0"
+                  title={
+                    activeThread.listing.status !== "ACTIVE"
+                      ? `Offers disabled (${activeThread.listing.status.toLowerCase()})`
+                      : "Firm price — offers disabled"
+                  }
+                >
+                  {activeThread.listing.status !== "ACTIVE"
+                    ? activeThread.listing.status
+                    : "Firm"}
+                </span>
+              )}
             </div>
 
             {offerOpen && (

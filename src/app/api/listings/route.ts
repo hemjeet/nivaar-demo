@@ -29,6 +29,9 @@ export async function GET(req: NextRequest) {
   const specVal = (searchParams.get("specVal") || "").trim();
   const specKey2 = (searchParams.get("specKey2") || "").trim();
   const specVal2 = (searchParams.get("specVal2") || "").trim();
+  const storageFilter = (searchParams.get("storage") || "").trim();
+  const ramFilter = (searchParams.get("ram") || "").trim();
+  const minBatteryRaw = searchParams.get("minBattery");
   const sort = searchParams.get("sort") || "newest";
   const mine = searchParams.get("mine") === "true";
   const savedOnly = searchParams.get("saved") === "true";
@@ -49,9 +52,10 @@ export async function GET(req: NextRequest) {
     if (!user) return NextResponse.json({ listings: [] });
     where.sellerId = user.id;
   } else {
-    // Marketplace feed shows ONLY approved, non-sold listings — zero spam/unreviewed ads
+    // Marketplace feed shows ONLY approved, non-sold listings from verified sellers
     where.status = { not: "SOLD" };
     where.approvalStatus = "APPROVED";
+    where.seller = { ...(where.seller || {}), aadhaarVerified: true };
   }
 
   if (savedOnly) {
@@ -73,11 +77,43 @@ export async function GET(req: NextRequest) {
 
   if (minPriceRaw || maxPriceRaw) {
     const priceFilter: { gte?: number; lte?: number } = {};
-    const minPrice = minPriceRaw ? Number(minPriceRaw) : NaN;
-    const maxPrice = maxPriceRaw ? Number(maxPriceRaw) : NaN;
-    if (!Number.isNaN(minPrice) && minPrice >= 0) priceFilter.gte = minPrice;
-    if (!Number.isNaN(maxPrice) && maxPrice > 0) priceFilter.lte = maxPrice;
+    const minPrice = minPriceRaw ? Number(minPriceRaw) : null;
+    const maxPrice = maxPriceRaw ? Number(maxPriceRaw) : null;
+
+    if (minPrice !== null && (Number.isNaN(minPrice) || minPrice < 0)) {
+      return NextResponse.json(
+        { error: "Minimum price must be ₹0 or higher." },
+        { status: 400 }
+      );
+    }
+    if (maxPrice !== null && (Number.isNaN(maxPrice) || maxPrice < 0)) {
+      return NextResponse.json(
+        { error: "Maximum price must be ₹0 or higher." },
+        { status: 400 }
+      );
+    }
+    if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
+      return NextResponse.json(
+        { error: "Minimum price cannot be greater than maximum price." },
+        { status: 400 }
+      );
+    }
+    if (minPrice !== null) priceFilter.gte = minPrice;
+    if (maxPrice !== null && maxPrice > 0) priceFilter.lte = maxPrice;
     if (Object.keys(priceFilter).length > 0) where.priceInr = priceFilter;
+  }
+
+  if (storageFilter) {
+    where.storage = { contains: storageFilter, mode: "insensitive" };
+  }
+  if (ramFilter) {
+    where.ram = { contains: ramFilter, mode: "insensitive" };
+  }
+  if (minBatteryRaw) {
+    const mb = Number(minBatteryRaw);
+    if (!Number.isNaN(mb) && mb >= 50 && mb <= 100) {
+      where.batteryHealth = { gte: mb };
+    }
   }
 
   if (q) {
@@ -115,11 +151,36 @@ export async function GET(req: NextRequest) {
   });
 
   const serialized = rows.map((r) => serializeListing(r, savedSet));
-  const filtered = serialized.filter((item) => {
+  let filtered = serialized.filter((item) => {
     if (specKey && specVal && item.categorySpecs[specKey] !== specVal) return false;
     if (specKey2 && specVal2 && item.categorySpecs[specKey2] !== specVal2) return false;
     return true;
   });
+
+  // Prioritize title / brand / model matches over description-only matches when searching
+  if (q && sort === "newest") {
+    const needle = q.toLowerCase();
+    const matchedCats = new Set(matchCategoryIdsForQuery(q));
+    const scoreOf = (item: (typeof filtered)[number]) => {
+      const title = item.title.toLowerCase();
+      const brand = item.brand.toLowerCase();
+      const model = item.model.toLowerCase();
+      if (title === needle || model === needle) return 100;
+      if (title.startsWith(needle) || brand === needle || model.startsWith(needle)) return 85;
+      if (title.includes(needle)) return 70;
+      if (brand.includes(needle) || model.includes(needle)) return 60;
+      if (matchedCats.has(item.category)) return 40;
+      if (
+        item.city.toLowerCase().includes(needle) ||
+        item.locality.toLowerCase().includes(needle) ||
+        item.storage.toLowerCase().includes(needle)
+      ) {
+        return 25;
+      }
+      return 10; // description-only match
+    };
+    filtered = [...filtered].sort((a, b) => scoreOf(b) - scoreOf(a));
+  }
 
   return NextResponse.json({
     listings: filtered,

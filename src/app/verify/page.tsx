@@ -8,11 +8,14 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  Info,
   Lock,
   ShieldCheck,
   Upload,
 } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
+
+const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
 const ID_TYPES = [
   "Masked Aadhaar",
@@ -30,10 +33,10 @@ function VerifyContent() {
   const [providerMode, setProviderMode] = useState<"cashfree" | "demo">("demo");
   const [starting, setStarting] = useState(false);
   const [completing, setCompleting] = useState(false);
-  const [consent, setConsent] = useState(true);
+  const [consent, setConsent] = useState(false);
   const [error, setError] = useState("");
 
-  // Manual ID verification state (used cleanly until DigiLocker keys are added)
+  // Private manual beta review state (disabled automatically in public demo!)
   const [idProofType, setIdProofType] = useState<(typeof ID_TYPES)[number]>("Masked Aadhaar");
   const [idProofUrl, setIdProofUrl] = useState<string | null>(null);
   const [last4Hint, setLast4Hint] = useState("");
@@ -61,11 +64,11 @@ function VerifyContent() {
         });
         const data = await res.json();
         if (!res.ok) {
-          setError(data.error || "DigiLocker verification failed");
+          setError(data.error || "Verification could not be completed.");
           return;
         }
         await refreshUser();
-        showToast("Verified via DigiLocker! Posting & chat unlocked.");
+        showToast("Account verified! Posting and messaging are now unlocked.");
         router.push("/dashboard");
       } finally {
         setCompleting(false);
@@ -74,7 +77,6 @@ function VerifyContent() {
     [refreshUser, router, showToast]
   );
 
-  // Auto-complete when redirected back from live Cashfree DigiLocker
   useEffect(() => {
     const vid = searchParams.get("verification_id");
     const mode = searchParams.get("mode");
@@ -88,7 +90,7 @@ function VerifyContent() {
       return;
     }
     if (!consent) {
-      setError("Please confirm end-user consent before continuing.");
+      setError("Please confirm consent before continuing.");
       return;
     }
     setStarting(true);
@@ -97,7 +99,7 @@ function VerifyContent() {
       const res = await fetch("/api/auth/digilocker/start", { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Could not start DigiLocker session");
+        setError(data.error || "Could not start DigiLocker verification.");
         return;
       }
       window.location.href = data.url;
@@ -111,20 +113,26 @@ function VerifyContent() {
       openAuthModal("login");
       return;
     }
+    if (IS_DEMO) {
+      setError("Real document uploads are disabled in the public demo.");
+      return;
+    }
     setUploading(true);
     setError("");
     try {
       const fd = new FormData();
       fd.append("file", file);
-      fd.append("purpose", "bill"); // Routes straight into PRIVATE locked S3 bucket!
+      fd.append("purpose", "bill");
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "ID upload failed");
+        setError(data.error || "Upload failed. Please try another JPG, PNG, or WebP image.");
         return;
       }
       setIdProofUrl(data.url);
-      showToast("Redacted ID uploaded privately to S3");
+      showToast("Redacted ID uploaded privately");
+    } catch {
+      setError("Network error during upload. Please retry.");
     } finally {
       setUploading(false);
     }
@@ -136,8 +144,16 @@ function VerifyContent() {
       openAuthModal("login");
       return;
     }
+    if (IS_DEMO) {
+      setError("Document submission is disabled in the public demo.");
+      return;
+    }
     if (!idProofUrl) {
       setError("Please upload a redacted photo of your ID first.");
+      return;
+    }
+    if (!consent) {
+      setError("Please confirm your consent before submitting.");
       return;
     }
     setSubmittingManual(true);
@@ -155,11 +171,13 @@ function VerifyContent() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Submission failed");
+        setError(data.error || "Submission failed. Please try again.");
         return;
       }
       await refreshUser();
-      showToast("Submitted for quick admin review!");
+      showToast("Submitted for review by our trust team.");
+    } catch {
+      setError("Network error while submitting. Please retry.");
     } finally {
       setSubmittingManual(false);
     }
@@ -167,7 +185,7 @@ function VerifyContent() {
 
   if (authLoading) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16 text-center text-xs text-[#73767C]">
+      <div className="max-w-lg mx-auto px-4 py-16 text-center text-[13px] text-[#53615D]">
         Checking verification status...
       </div>
     );
@@ -176,111 +194,163 @@ function VerifyContent() {
   return (
     <div className="max-w-lg mx-auto px-4 py-10 space-y-6">
       <div className="space-y-2 text-center">
-        <div className="w-14 h-14 rounded-2xl bg-[#EAF8F4] text-[#008F6F] flex items-center justify-center mx-auto">
+        <div className="w-14 h-14 rounded-2xl bg-[#E9F1EE] text-[#124B43] flex items-center justify-center mx-auto">
           <ShieldCheck className="w-8 h-8" />
         </div>
-        <div className="flex items-center justify-center gap-2">
-          <h1 className="text-2xl font-bold text-[#141414]">
-            {providerMode === "cashfree"
-              ? "Verify with DigiLocker"
-              : "End-User ID Verification"}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <h1 className="font-heading text-2xl font-extrabold text-[#172522]">
+            Trust &amp; Identity Verification
           </h1>
           <span
-            className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-              providerMode === "cashfree"
-                ? "brand-pill"
-                : "bg-[#F5F6F8] text-[#57585A]"
+            className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+              IS_DEMO
+                ? "bg-[#B9EA66] text-[#172522]"
+                : providerMode === "cashfree"
+                  ? "brand-pill"
+                  : "bg-[#EFF2EB] text-[#4B5C57]"
             }`}
           >
-            {providerMode === "cashfree" ? "Live DigiLocker" : "Beta Review"}
+            {IS_DEMO
+              ? "Demo (Simulated)"
+              : providerMode === "cashfree"
+                ? "DigiLocker Live"
+                : "Manual Beta Review"}
           </span>
         </div>
-        <p className="text-xs text-[#57585A] max-w-sm mx-auto">
-          {providerMode === "cashfree"
-            ? "One-time verification via the official DigiLocker consent screen."
-            : "Upload a redacted ID into our strictly private S3 vault. Reviewed fast in /admin to keep dealers & spammers out."}
+        <p className="text-[13px] text-[#4B5C57] max-w-md mx-auto leading-relaxed">
+          Only verified individual owners can list or message sellers — keeping Nivaar
+          free from dealers and spam.
         </p>
       </div>
 
+      {/* Clear Roadmap Distinguishing Planned vs Manual vs Demo */}
+      <div className="card-surface p-4 space-y-2 text-[12px] text-[#4B5C57]">
+        <div className="font-semibold text-[#172522] flex items-center gap-1.5">
+          <Info className="w-4 h-4 text-[#124B43]" />
+          How verification works on Nivaar
+        </div>
+        <ul className="space-y-1 pl-5 list-disc">
+          <li>
+            <strong>Planned (Production):</strong> Automated{" "}
+            <strong>DigiLocker</strong> consent — zero ID images stored on Nivaar.
+          </li>
+          <li>
+            <strong>Current Beta:</strong> Private manual review of a{" "}
+            <strong>redacted</strong> ID (personal details blurred). Never shown publicly.
+          </li>
+          <li>
+            <strong>Demo Sandbox:</strong> Simulated status only — real ID uploads
+            are disabled for your safety.
+          </li>
+        </ul>
+      </div>
+
       {!user ? (
-        <div className="rounded-xl border border-[#E5E7EB] p-6 bg-white text-center space-y-3">
-          <p className="text-xs text-[#57585A]">
-            Log in or register first to verify your end-user account.
+        <div className="card-surface p-6 text-center space-y-3">
+          <p className="text-[13px] text-[#4B5C57]">
+            Log in or register first to check or complete verification.
           </p>
           <div className="flex justify-center gap-2">
             <button
+              type="button"
               onClick={() => openAuthModal("register")}
-              className="brand-btn px-5 py-2.5 rounded-md text-xs font-bold"
+              className="brand-btn px-5 py-2.5 rounded-[10px] text-[13px]"
             >
               Register
             </button>
             <button
+              type="button"
               onClick={() => openAuthModal("login")}
-              className="brand-outline px-5 py-2.5 rounded-md text-xs font-bold"
+              className="brand-outline px-5 py-2.5 rounded-[10px] text-[13px]"
             >
               Log in
             </button>
           </div>
         </div>
       ) : user.aadhaarVerified ? (
-        <div className="rounded-xl border border-[#008F6F]/40 bg-[#EAF8F4] p-6 text-center space-y-3">
-          <BadgeCheck className="w-10 h-10 text-[#008F6F] mx-auto" />
-          <div className="text-base font-bold text-[#124B43]">
-            ID Verified
+        <div className="rounded-xl border border-[#124B43]/25 bg-[#E9F1EE] p-6 text-center space-y-3">
+          <BadgeCheck className="w-10 h-10 text-[#124B43] mx-auto" />
+          <div className="font-heading text-base font-bold text-[#124B43]">
+            ID Verified{IS_DEMO ? " (Simulated Demo)" : ""}
           </div>
-          <p className="text-xs text-[#4B5C57] max-w-xs mx-auto">
-            Your end-user account is verified. Identity digits and documents are
-            never shown publicly.
+          <p className="text-[13px] text-[#4B5C57] max-w-xs mx-auto">
+            Your account is approved to post listings and message sellers. Identity
+            details and digits are never shown publicly.
           </p>
           <div className="flex justify-center gap-2 pt-2">
             <Link
               href="/sell"
-              className="brand-btn px-5 py-2 rounded-md text-xs font-bold"
+              className="brand-btn px-5 py-2 rounded-[10px] text-[13px]"
             >
-              Post a Gadget
+              Sell Your Gadget
             </Link>
             <Link
               href="/dashboard"
-              className="brand-outline px-5 py-2 rounded-md text-xs font-bold"
+              className="brand-outline px-5 py-2 rounded-[10px] text-[13px]"
             >
               Go to Dashboard
             </Link>
           </div>
         </div>
+      ) : IS_DEMO ? (
+        <div className="card-surface p-6 space-y-4 text-[13px]">
+          <div className="rounded-[10px] bg-amber-50 border border-amber-200 p-4 text-amber-900 space-y-1.5">
+            <div className="font-bold flex items-center gap-1.5">
+              <Lock className="w-4 h-4 shrink-0" />
+              Real document uploads disabled in demo
+            </div>
+            <p className="leading-relaxed text-[12px]">
+              Please <strong>do not upload real Aadhaar, PAN, Passport, or ID photos</strong>{" "}
+              in this public preview. Live verification will use official{" "}
+              <strong>DigiLocker</strong> consent in production.
+            </p>
+          </div>
+          <p className="text-[#4B5C57] text-[12px] leading-relaxed">
+            Want to test verified features (posting &amp; messaging)? Switch to one of
+            the pre-verified sample accounts from the <strong>Log in</strong> menu.
+          </p>
+          <button
+            type="button"
+            onClick={() => openAuthModal("login")}
+            className="w-full brand-btn py-2.5 rounded-[10px] text-[14px]"
+          >
+            Switch Demo Account
+          </button>
+        </div>
       ) : user.idReviewStatus === "PENDING" ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-3">
           <Clock className="w-10 h-10 text-amber-600 mx-auto" />
-          <div className="text-base font-bold text-amber-900">
+          <div className="font-heading text-base font-bold text-amber-900">
             Verification Under Review
           </div>
-          <p className="text-xs text-amber-800 max-w-sm mx-auto">
+          <p className="text-[13px] text-amber-800 max-w-sm mx-auto">
             Your redacted <strong>{user.idProofType || "ID proof"}</strong> is stored
-            privately in our encrypted S3 bucket. An admin will approve it shortly —
-            posting &amp; chat unlock immediately after approval.
+            privately and awaiting review by our trust team. Posting and chat unlock
+            right after approval.
           </p>
           <Link
             href="/dashboard"
-            className="inline-block px-5 py-2 rounded-md bg-white border border-amber-300 text-amber-900 text-xs font-bold"
+            className="inline-block px-5 py-2 rounded-[10px] bg-white border border-amber-300 text-amber-900 text-[13px] font-semibold"
           >
             Back to Dashboard
           </Link>
         </div>
       ) : providerMode === "cashfree" ? (
-        <div className="rounded-xl border border-[#E5E7EB] bg-white p-6 space-y-5 text-xs shadow-xs">
+        <div className="card-surface p-6 space-y-5 text-[13px]">
           <div className="space-y-2.5">
             {[
               "Redirects securely to the official DigiLocker consent screen",
-              "Only your verified status, masked last 4 digits & unique hash are saved",
-              "Enforces 1 real end-user identity per account",
+              "No raw ID documents or numbers are stored on Nivaar",
+              "Enforces one real individual account per identity",
             ].map((item) => (
-              <div key={item} className="flex items-start gap-2 text-[#2C2C2D]">
-                <CheckCircle2 className="w-4 h-4 text-[#008F6F] shrink-0 mt-0.5" />
+              <div key={item} className="flex items-start gap-2 text-[#172522]">
+                <CheckCircle2 className="w-4 h-4 text-[#124B43] shrink-0 mt-0.5" />
                 <span>{item}</span>
               </div>
             ))}
           </div>
 
-          <label className="flex items-start gap-2 cursor-pointer text-[#2C2C2D]">
+          <label className="flex items-start gap-2 cursor-pointer text-[#172522]">
             <input
               type="checkbox"
               checked={consent}
@@ -294,7 +364,7 @@ function VerifyContent() {
           </label>
 
           {error && (
-            <div className="p-2.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+            <div className="p-2.5 rounded-[10px] bg-rose-50 border border-rose-200 text-rose-800 font-medium">
               {error}
             </div>
           )}
@@ -303,7 +373,7 @@ function VerifyContent() {
             type="button"
             disabled={starting || completing}
             onClick={handleStartDigilocker}
-            className="w-full brand-btn py-3 rounded-md text-sm font-bold flex items-center justify-center gap-2"
+            className="w-full brand-btn py-3 rounded-[10px] text-[14px] flex items-center justify-center gap-2"
           >
             <span>
               {starting
@@ -316,39 +386,32 @@ function VerifyContent() {
           </button>
         </div>
       ) : (
-        <form
-          onSubmit={handleSubmitManual}
-          className="rounded-xl border border-[#E5E7EB] bg-white p-6 space-y-4 text-xs shadow-xs"
-        >
+        <form onSubmit={handleSubmitManual} className="card-surface p-6 space-y-4 text-[13px]">
           {user.idReviewStatus === "REJECTED" && (
-            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">
-              <strong>Previous ID rejected:</strong>{" "}
+            <div className="p-3 rounded-[10px] bg-rose-50 border border-rose-200 text-rose-800">
+              <strong>Previous submission rejected:</strong>{" "}
               {user.idReviewNote || "Please upload a clearer redacted ID photo."}
             </div>
           )}
 
-          <div className="p-3 rounded-lg bg-[#F5F6F8] flex items-start gap-2.5 text-[#57585A]">
-            <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[#008F6F]" />
+          <div className="p-3.5 rounded-[10px] bg-[#F7F8F4] border border-[#E3E7DF] flex items-start gap-2.5 text-[#4B5C57] text-[12px]">
+            <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[#124B43]" />
             <span>
-              <strong>Private S3 Vault:</strong> Blur/cover the first 8 digits of
-              Aadhaar (or full ID number) before uploading. Files go to our{" "}
-              <strong>strictly private S3 bucket</strong> — only an admin sees a
-              10-minute expiring preview to approve you.{" "}
-              <em>
-                (DigiLocker auto-verify activates once business KYC keys are added.)
-              </em>
+              <strong>Privacy first:</strong> Blur or cover the first 8 digits of
+              Aadhaar (or full ID number) before uploading. Files are stored privately
+              and accessed only via a short-lived link by our trust team during review.
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="space-y-1 block">
-              <span className="font-bold text-[#2C2C2D]">ID Type *</span>
+              <span className="font-semibold text-[#172522]">ID Type *</span>
               <select
                 value={idProofType}
                 onChange={(e) =>
                   setIdProofType(e.target.value as (typeof ID_TYPES)[number])
                 }
-                className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] bg-white"
+                className="input-field"
               >
                 {ID_TYPES.map((t) => (
                   <option key={t} value={t}>
@@ -358,7 +421,7 @@ function VerifyContent() {
               </select>
             </label>
             <label className="space-y-1 block">
-              <span className="font-bold text-[#2C2C2D]">
+              <span className="font-semibold text-[#172522]">
                 Last 4 digits (optional)
               </span>
               <input
@@ -366,29 +429,31 @@ function VerifyContent() {
                 value={last4Hint}
                 onChange={(e) => setLast4Hint(e.target.value.replace(/\D/g, ""))}
                 placeholder="e.g. 6172"
-                className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] font-mono tracking-widest"
+                className="input-field font-mono tracking-widest"
               />
             </label>
           </div>
 
-          <label className="w-full h-32 rounded-xl border-2 border-dashed border-[#D7D9DB] hover:border-[#008F6F] bg-[#FAFAFB] flex flex-col items-center justify-center gap-1.5 cursor-pointer transition text-center px-4">
+          <label className="w-full h-32 rounded-xl border-2 border-dashed border-[#CFD6CC] hover:border-[#124B43] bg-[#F7F8F4] flex flex-col items-center justify-center gap-1.5 cursor-pointer transition text-center px-4">
             {idProofUrl ? (
               <>
-                <CheckCircle2 className="w-6 h-6 text-[#008F6F]" />
-                <div className="font-bold text-[#00664F]">
-                  Redacted ID uploaded privately!
+                <CheckCircle2 className="w-6 h-6 text-[#124B43]" />
+                <div className="font-semibold text-[#124B43]">
+                  Redacted ID attached privately
                 </div>
-                <div className="text-[#73767C]">Click to replace image</div>
+                <div className="text-[12px] text-[#53615D]">Click to replace image</div>
               </>
             ) : (
               <>
-                <Upload className="w-6 h-6 text-[#008F6F]" />
-                <div className="font-bold text-[#141414]">
+                <Upload className="w-6 h-6 text-[#124B43]" />
+                <div className="font-semibold text-[#172522]">
                   {uploading
-                    ? "Uploading to private S3..."
+                    ? "Uploading privately..."
                     : "Upload Redacted ID (JPG / PNG / WebP)"}
                 </div>
-                <div className="text-[#73767C]">Max 5 MB · Never shown publicly</div>
+                <div className="text-[12px] text-[#53615D]">
+                  Max 5 MB · Never displayed publicly
+                </div>
               </>
             )}
             <input
@@ -402,7 +467,7 @@ function VerifyContent() {
             />
           </label>
 
-          <label className="flex items-start gap-2 cursor-pointer text-[#2C2C2D]">
+          <label className="flex items-start gap-2 cursor-pointer text-[#172522]">
             <input
               type="checkbox"
               checked={consent}
@@ -410,13 +475,13 @@ function VerifyContent() {
               className="mt-0.5"
             />
             <span>
-              I confirm this ID belongs to me and I am an individual end-user — not a
+              I confirm this ID belongs to me and I am an individual owner — not a
               dealer, shop, or broker.
             </span>
           </label>
 
           {error && (
-            <div className="p-2.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+            <div className="p-2.5 rounded-[10px] bg-rose-50 border border-rose-200 text-rose-800 font-medium">
               {error}
             </div>
           )}
@@ -424,9 +489,9 @@ function VerifyContent() {
           <button
             type="submit"
             disabled={submittingManual || uploading || !idProofUrl}
-            className="w-full brand-btn py-3 rounded-md text-sm font-bold"
+            className="w-full brand-btn py-3 rounded-[10px] text-[14px]"
           >
-            {submittingManual ? "Submitting..." : "Submit ID for Verification"}
+            {submittingManual ? "Submitting..." : "Submit for Review"}
           </button>
         </form>
       )}
@@ -438,7 +503,7 @@ export default function VerifyPage() {
   return (
     <Suspense
       fallback={
-        <div className="max-w-lg mx-auto px-4 py-16 text-center text-xs text-[#73767C]">
+        <div className="max-w-lg mx-auto px-4 py-16 text-center text-[13px] text-[#53615D]">
           Loading verification...
         </div>
       }

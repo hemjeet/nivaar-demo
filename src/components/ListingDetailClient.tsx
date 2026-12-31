@@ -20,13 +20,9 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import {
-  CATEGORY_LABEL_MAP,
-  formatExactTimestamp,
-  formatINR,
-  getListingFreshness,
-} from "@/lib/constants";
+import { CATEGORY_LABEL_MAP, formatExactTimestamp, formatINR, getListingFreshness } from "@/lib/constants";
 import { getSpecLabel } from "@/lib/categorySpecs";
+import { getCategoryFormMeta } from "@/lib/categoryFormMeta";
 import type { ListingDTO } from "@/lib/types";
 import { useApp } from "./AppProvider";
 
@@ -254,12 +250,24 @@ export function ListingDetailClient({
 
   const activePhoto = listing.photos[photoIdx] || null;
   const specEntries = Object.entries(listing.categorySpecs || {});
+  const meta = getCategoryFormMeta(listing.category);
+  const canMakeOffer = listing.status === "ACTIVE" && listing.negotiable;
+  const offerDisabledReason =
+    listing.status === "SOLD"
+      ? "Item sold — offers closed"
+      : listing.status === "RESERVED"
+        ? "Item reserved — offers paused"
+        : !listing.negotiable
+          ? "Firm price — offers disabled"
+          : null;
 
   const coreRows = [
     { label: "Brand", value: listing.brand },
     { label: "Model", value: listing.model },
-    { label: "Storage / Primary Spec", value: listing.storage },
-    ...(listing.ram ? [{ label: "RAM / Detail", value: listing.ram }] : []),
+    { label: meta.primaryLabel, value: listing.storage },
+    ...(listing.ram
+      ? [{ label: meta.variantLabel.replace(/\s*\(.*\)$/, ""), value: listing.ram }]
+      : []),
     ...specEntries.map(([k, v]) => ({
       label: getSpecLabel(listing.category, k),
       value: String(v),
@@ -283,14 +291,20 @@ export function ListingDetailClient({
 
   const conditionRows = [
     { label: "Overall Grade", value: listing.conditionGrade },
+    ...(listing.batteryHealth !== null
+      ? [
+          {
+            label: "Battery Health",
+            value: `${listing.batteryHealth}% (seller-reported)`,
+          },
+        ]
+      : []),
+    ...(listing.screenCondition && listing.screenCondition !== "N/A (No screen)"
+      ? [{ label: "Screen / Display", value: listing.screenCondition }]
+      : []),
+    { label: "Body / Exterior", value: listing.bodyCondition },
     {
-      label: "Battery Health",
-      value: listing.batteryHealth ? `${listing.batteryHealth}% (seller-reported)` : "N/A",
-    },
-    { label: "Screen / Display", value: listing.screenCondition },
-    { label: "Body / Chassis", value: listing.bodyCondition },
-    {
-      label: "Ports & Buttons",
+      label: "Functional Check",
       value: listing.portsOk ? "Reported working OK" : "Issue disclosed",
       warn: !listing.portsOk,
     },
@@ -712,27 +726,35 @@ export function ListingDetailClient({
               </Link>
             ) : (
               <div className="hidden lg:block space-y-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!user) {
-                      openAuthModal("login");
-                      return;
-                    }
-                    setOfferError("");
-                    setOfferModalOpen(true);
-                  }}
-                  className="w-full brand-btn py-2.5 rounded-[10px] text-[14px]"
-                >
-                  Make an Offer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openChatDrawer(undefined, listing.id)}
-                  className="w-full brand-outline py-2.5 rounded-[10px] text-[14px]"
-                >
-                  Chat with Seller
-                </button>
+                {canMakeOffer ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!user) {
+                        openAuthModal("login");
+                        return;
+                      }
+                      setOfferError("");
+                      setOfferModalOpen(true);
+                    }}
+                    className="w-full brand-btn py-2.5 rounded-[10px] text-[14px]"
+                  >
+                    Make an Offer
+                  </button>
+                ) : (
+                  <div className="w-full py-2.5 px-3 rounded-[10px] bg-[#EFF2EB] text-[#53615D] text-[13px] font-medium text-center border border-[#E3E7DF]">
+                    {offerDisabledReason}
+                  </div>
+                )}
+                {listing.status !== "SOLD" && (
+                  <button
+                    type="button"
+                    onClick={() => openChatDrawer(undefined, listing.id)}
+                    className="w-full brand-outline py-2.5 rounded-[10px] text-[14px]"
+                  >
+                    Chat with Seller
+                  </button>
+                )}
               </div>
             )}
 
@@ -822,27 +844,35 @@ export function ListingDetailClient({
               {listing.conditionGrade}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => openChatDrawer(undefined, listing.id)}
-            className="flex-1 brand-outline py-2.5 rounded-[10px] text-[13px]"
-          >
-            Chat
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!user) {
-                openAuthModal("login");
-                return;
-              }
-              setOfferError("");
-              setOfferModalOpen(true);
-            }}
-            className="flex-1 brand-btn py-2.5 rounded-[10px] text-[13px]"
-          >
-            Make Offer
-          </button>
+          {listing.status !== "SOLD" && (
+            <button
+              type="button"
+              onClick={() => openChatDrawer(undefined, listing.id)}
+              className="flex-1 brand-outline py-2.5 rounded-[10px] text-[13px]"
+            >
+              Chat
+            </button>
+          )}
+          {canMakeOffer ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  openAuthModal("login");
+                  return;
+                }
+                setOfferError("");
+                setOfferModalOpen(true);
+              }}
+              className="flex-1 brand-btn py-2.5 rounded-[10px] text-[13px]"
+            >
+              Make Offer
+            </button>
+          ) : (
+            <span className="flex-1 py-2.5 px-2 rounded-[10px] bg-[#EFF2EB] text-[#53615D] text-[12px] font-medium text-center border border-[#E3E7DF]">
+              {offerDisabledReason}
+            </span>
+          )}
         </div>
       )}
 

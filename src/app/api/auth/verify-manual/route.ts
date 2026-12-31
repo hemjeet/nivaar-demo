@@ -32,6 +32,19 @@ const manualVerifySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  if (
+    process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
+    process.env.DISABLE_REAL_ID_UPLOADS === "true"
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Real identity document uploads are disabled in the public demo. Do not upload sensitive IDs here.",
+      },
+      { status: 403 }
+    );
+  }
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Please log in first" }, { status: 401 });

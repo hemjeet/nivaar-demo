@@ -68,6 +68,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [regCity, setRegCity] = useState<(typeof NCR_CITIES)[number]>("Delhi");
   const [regEndUser, setRegEndUser] = useState(false);
   const [regAgeConfirmed, setRegAgeConfirmed] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -377,10 +378,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                       <input
                         required
                         type="password"
-                        minLength={6}
+                        minLength={8}
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
-                        placeholder="Min 6 characters"
+                        placeholder="Min 8 chars, letter + number"
                         className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
                       />
                     </label>
@@ -468,6 +469,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                         className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
                       />
                     </label>
+                    <div className="flex items-center justify-between text-[12px]">
+                      <button
+                        type="button"
+                        onClick={() => setForgotOpen((v) => !v)}
+                        className="font-medium text-[#124B43] hover:underline"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                    {forgotOpen && (
+                      <div className="p-2.5 rounded-lg bg-[#F7F8F4] border border-[#E3E7DF] text-[12px] text-[#4B5C57]">
+                        Automated email/SMS password reset is coming soon. During
+                        beta, please use the Share Feedback link in the footer to
+                        request a manual account recovery.
+                      </div>
+                    )}
                     {authError && (
                       <p className="text-xs font-medium text-rose-600 bg-rose-50 px-3 py-2 rounded-md">
                         {authError}

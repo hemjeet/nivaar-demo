@@ -107,8 +107,9 @@ export const registerSchema = z.object({
     .or(z.literal("")),
   password: z
     .string()
-    .min(6, "Password must be at least 6 characters")
-    .max(72),
+    .min(8, "Password must be at least 8 characters")
+    .max(72)
+    .regex(/^(?=.*[A-Za-z])(?=.*\d).+$/, "Password must include at least one letter and one number"),
   city: z.enum(NCR_CITIES),
   endUserOnly: z.literal(true, {
     errorMap: () => ({

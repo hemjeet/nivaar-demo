@@ -62,6 +62,32 @@ export async function POST(
   }
 
   const isOffer = parsed.data.kind === "OFFER";
+  if (isOffer) {
+    const listing = await prisma.listing.findUnique({
+      where: { id: thread.listingId },
+      select: { status: true, negotiable: true, sellerId: true },
+    });
+    if (!listing || listing.status !== "ACTIVE") {
+      return NextResponse.json(
+        {
+          error: `Offers are disabled because this listing is ${listing?.status.toLowerCase() || "unavailable"}.`,
+        },
+        { status: 409 }
+      );
+    }
+    if (!listing.negotiable) {
+      return NextResponse.json(
+        { error: "This seller has marked the price as firm — offers are disabled." },
+        { status: 409 }
+      );
+    }
+    if (listing.sellerId === user.id) {
+      return NextResponse.json(
+        { error: "Sellers cannot send a buyer offer on their own listing." },
+        { status: 400 }
+      );
+    }
+  }
   const textBody = isOffer && parsed.data.offerAmountInr
     ? parsed.data.body || `Structured offer: ${formatINR(parsed.data.offerAmountInr)}`
     : parsed.data.body;

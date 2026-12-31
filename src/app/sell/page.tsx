@@ -65,26 +65,25 @@ export default function SellPage() {
   // Stage 3 — Mandatory Category Specifications
   const [categorySpecs, setCategorySpecs] = useState<Record<string, string>>({});
 
-  // Stage 4 — Condition & Repair History
-  const [conditionGrade, setConditionGrade] =
-    useState<(typeof CONDITION_GRADES)[number]>("Like New");
-  const [screenCondition, setScreenCondition] = useState("Flawless");
-  const [bodyCondition, setBodyCondition] = useState("Zero dents or scratches");
-  const [batteryHealth, setBatteryHealth] = useState<number>(92);
-  const [portsOk, setPortsOk] = useState(true);
+  // Stage 4 — Condition & Repair History (no misleading pre-filled optimistic defaults!)
+  const [conditionGrade, setConditionGrade] = useState<string>("");
+  const [screenCondition, setScreenCondition] = useState("");
+  const [bodyCondition, setBodyCondition] = useState("");
+  const [batteryHealth, setBatteryHealth] = useState<string>("");
+  const [portsOk, setPortsOk] = useState(false);
   const [previousRepairs, setPreviousRepairs] = useState(false);
   const [defectsNote, setDefectsNote] = useState("");
-  const [boxAvailable, setBoxAvailable] = useState(true);
+  const [boxAvailable, setBoxAvailable] = useState(false);
   const [warrantyActive, setWarrantyActive] = useState(false);
-  const [warrantyNote, setWarrantyNote] = useState("Under Warranty (6 mo left)");
+  const [warrantyNote, setWarrantyNote] = useState("");
 
   // Stage 5 — Images & Supporting Documents
   const [photos, setPhotos] = useState<string[]>([]);
-  const [billAvailable, setBillAvailable] = useState(true);
+  const [billAvailable, setBillAvailable] = useState(false);
   const [billUrl, setBillUrl] = useState<string | null>(null);
 
-  // Stage 6 — Price
-  const [priceInr, setPriceInr] = useState<number>(35000);
+  // Stage 6 — Price (starts blank so seller enters real price or clicks midpoint!)
+  const [priceInr, setPriceInr] = useState<string>("");
   const [negotiable, setNegotiable] = useState(true);
   const [priceHint, setPriceHint] = useState<RealisticPriceSuggestion | null>(null);
 
@@ -114,7 +113,10 @@ export default function SellPage() {
     setStorage("");
     setRam("");
     setImeiMasked("");
-    setPriceInr(nextMeta.defaultPrice);
+    setPriceInr("");
+    setConditionGrade("");
+    setBatteryHealth("");
+    setBodyCondition("");
     const initialSpecs: Record<string, string> = {};
     if (nextMeta.subTypeSpecKey && defaultSub) {
       initialSpecs[nextMeta.subTypeSpecKey] = defaultSub;
@@ -122,7 +124,7 @@ export default function SellPage() {
     setCategorySpecs(initialSpecs);
     const nextHasScreen =
       nextMeta.hasScreen && !(nextMeta.noScreenSubTypes || []).includes(defaultSub);
-    setScreenCondition(nextHasScreen ? "Flawless" : "N/A (No screen)");
+    setScreenCondition(nextHasScreen ? "" : "N/A (No screen)");
   };
 
   const handleSubTypeChange = (nextSub: string) => {
@@ -135,7 +137,7 @@ export default function SellPage() {
     }
     const nextHasScreen =
       meta.hasScreen && !(meta.noScreenSubTypes || []).includes(nextSub);
-    setScreenCondition(nextHasScreen ? "Flawless" : "N/A (No screen)");
+    setScreenCondition(nextHasScreen ? "" : "N/A (No screen)");
   };
 
   useEffect(() => {
@@ -146,13 +148,15 @@ export default function SellPage() {
           brand,
           model,
           purchaseYear: String(purchaseYear),
-          conditionGrade,
+          conditionGrade: conditionGrade || "Good",
           billAvailable: String(billAvailable),
           warrantyActive: String(warrantyActive),
           previousRepairs: String(previousRepairs),
-          askingPrice: String(priceInr || 0),
+          askingPrice: String(Number(priceInr) || 0),
         });
-        if (hasBatteryField) sp.set("batteryHealth", String(batteryHealth));
+        if (hasBatteryField && batteryHealth.trim()) {
+          sp.set("batteryHealth", batteryHealth.trim());
+        }
         const res = await fetch(`/api/pricing/suggest?${sp.toString()}`, {
           cache: "no-store",
         });
@@ -221,10 +225,49 @@ export default function SellPage() {
     if (n === 3 && !specValidation.ok) {
       return `Please complete mandatory ${CATEGORY_LABEL_MAP[category]} fields: ${specValidation.missing.join(", ")}`;
     }
-    if (n === 6 && (!priceInr || priceInr < 500)) {
-      return "Please enter a realistic asking price of at least ₹500.";
+    if (n === 4) {
+      if (!conditionGrade) return "Please select the overall condition grade.";
+      if (hasScreenField && !screenCondition) return "Please select the screen condition.";
+      if (!bodyCondition) return "Please select the exterior / body condition.";
+      if (hasBatteryField && batteryHealth.trim()) {
+        const bh = Number(batteryHealth);
+        if (Number.isNaN(bh) || bh < 50 || bh > 100) {
+          return "Battery health % must be between 50 and 100.";
+        }
+      }
+      if (warrantyActive && !warrantyNote.trim()) {
+        return "Please enter remaining warranty details.";
+      }
+      if (previousRepairs && !defectsNote.trim()) {
+        return "Please briefly describe the disclosed repair or replaced part.";
+      }
+    }
+    if (n === 6) {
+      const p = Number(priceInr);
+      if (!priceInr.trim() || Number.isNaN(p) || p < 500) {
+        return "Please enter a realistic asking price of at least ₹500.";
+      }
     }
     return null;
+  };
+
+  const handleJumpStep = (target: number) => {
+    if (target <= step) {
+      setError("");
+      setStep(target);
+      return;
+    }
+    // Prevent bypassing mandatory steps via the top step pills!
+    for (let s = 1; s < target; s++) {
+      const err = validateStep(s);
+      if (err) {
+        setStep(s);
+        setError(`Complete Step ${s} first: ${err}`);
+        return;
+      }
+    }
+    setError("");
+    setStep(target);
   };
 
   const goNext = () => {
@@ -246,17 +289,13 @@ export default function SellPage() {
       router.push("/verify");
       return;
     }
-    const err2 = validateStep(2);
-    if (err2) {
-      setStep(2);
-      setError(err2);
-      return;
-    }
-    const err3 = validateStep(3);
-    if (err3) {
-      setStep(3);
-      setError(err3);
-      return;
+    for (const s of [2, 3, 4, 6]) {
+      const err = validateStep(s);
+      if (err) {
+        setStep(s);
+        setError(err);
+        return;
+      }
     }
     if (!locality.trim()) {
       setError("Please enter your approximate locality or sector.");
@@ -288,10 +327,13 @@ export default function SellPage() {
           ram,
           purchaseYear,
           categorySpecs,
-          priceInr,
+          priceInr: Number(priceInr),
           negotiable,
           conditionGrade,
-          batteryHealth: hasBatteryField ? batteryHealth : null,
+          batteryHealth:
+            hasBatteryField && batteryHealth.trim()
+              ? Number(batteryHealth)
+              : null,
           billAvailable,
           billUrl,
           boxAvailable,
@@ -410,10 +452,7 @@ export default function SellPage() {
               <button
                 key={label}
                 type="button"
-                onClick={() => {
-                  setError("");
-                  setStep(n);
-                }}
+                onClick={() => handleJumpStep(n)}
                 className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition ${
                   active
                     ? "bg-[#124B43] text-white font-semibold"
@@ -691,6 +730,7 @@ export default function SellPage() {
                     onChange={(e) => setScreenCondition(e.target.value)}
                     className="input-field"
                   >
+                    <option value="">Select screen condition</option>
                     <option>Flawless</option>
                     <option>Minor micro-scratches</option>
                     <option>Visible scratch</option>
@@ -706,6 +746,7 @@ export default function SellPage() {
                   onChange={(e) => setBodyCondition(e.target.value)}
                   className="input-field"
                 >
+                  <option value="">Select exterior condition</option>
                   <option>Zero dents or scratches</option>
                   <option>Light signs of use</option>
                   <option>Visible corner scuff</option>
@@ -715,20 +756,23 @@ export default function SellPage() {
             </div>
 
             {hasBatteryField && (
-              <div className="p-4 rounded-[12px] bg-[#F7F8F4] border border-[#E3E7DF] space-y-2">
+              <label className="block p-4 rounded-[12px] bg-[#F7F8F4] border border-[#E3E7DF] space-y-1.5">
                 <div className="flex justify-between font-semibold text-[#172522]">
-                  <span>Battery Health % (seller-reported)</span>
-                  <span className="text-[#124B43] tabular-nums">{batteryHealth}%</span>
+                  <span>Battery Health % (optional, seller-reported)</span>
+                  <span className="text-[#124B43] tabular-nums">
+                    {batteryHealth.trim() ? `${batteryHealth}%` : "Not specified"}
+                  </span>
                 </div>
                 <input
-                  type="range"
-                  min={60}
+                  type="number"
+                  min={50}
                   max={100}
                   value={batteryHealth}
-                  onChange={(e) => setBatteryHealth(Number(e.target.value))}
-                  className="w-full"
+                  onChange={(e) => setBatteryHealth(e.target.value)}
+                  placeholder="Enter 50–100 if known (leave blank if N/A)"
+                  className="input-field tabular-nums"
                 />
-              </div>
+              </label>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -941,7 +985,7 @@ export default function SellPage() {
 
                 <button
                   type="button"
-                  onClick={() => setPriceInr(priceHint.mid)}
+                  onClick={() => setPriceInr(String(priceHint.mid))}
                   className="brand-btn px-3.5 py-1.5 rounded-[8px] text-[12px]"
                 >
                   Use midpoint ({formatINR(priceHint.mid)})
@@ -957,7 +1001,8 @@ export default function SellPage() {
                 type="number"
                 min={500}
                 value={priceInr}
-                onChange={(e) => setPriceInr(Number(e.target.value))}
+                onChange={(e) => setPriceInr(e.target.value)}
+                placeholder="Enter asking price in ₹ (min 500)"
                 className="input-field price-text text-2xl font-extrabold tabular-nums py-3"
               />
             </label>
@@ -1022,7 +1067,7 @@ export default function SellPage() {
                   {computedTitle || "Your Gadget Title"}
                 </div>
                 <div className="price-text text-[20px] font-extrabold text-[#124B43] tabular-nums">
-                  {formatINR(priceInr || 0)}
+                  {formatINR(Number(priceInr) || 0)}
                 </div>
                 <div className="text-[#4B5C57]">
                   {conditionGrade} · {purchaseYear} ·{" "}

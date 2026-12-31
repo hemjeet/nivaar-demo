@@ -97,6 +97,7 @@ export interface ThreadDTO {
     meetupZone: string;
     photos: string[];
     status: string;
+    negotiable?: boolean;
   };
   otherUser: {
     id: string;

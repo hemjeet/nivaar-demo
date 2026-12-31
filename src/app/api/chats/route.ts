@@ -24,6 +24,7 @@ export async function GET() {
           meetupZone: true,
           photosJson: true,
           status: true,
+          negotiable: true,
         },
       },
       buyer: {
@@ -73,6 +74,7 @@ export async function GET() {
         meetupZone: t.listing.meetupZone,
         photos: safeParsePhotos(t.listing.photosJson),
         status: t.listing.status,
+        negotiable: t.listing.negotiable,
       },
       otherUser: t.buyerId === user.id ? t.seller : t.buyer,
       lastMessage: t.messages[0] ? serializeMessage(t.messages[0]) : null,

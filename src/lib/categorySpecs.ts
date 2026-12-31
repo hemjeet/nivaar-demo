@@ -12,7 +12,7 @@ export const CATEGORY_REQUIRED_SPECS: Record<string, SpecFieldDef[]> = {
     { key: "screenSize", label: "Screen Size / Variant", placeholder: 'e.g. 6.1" Natural Titanium', type: "text", required: true },
     { key: "biometricsOk", label: "Face ID / Fingerprint", placeholder: "Select status", type: "select", options: ["Working OK", "Issue disclosed"], required: true },
     { key: "originalCharger", label: "Original Cable / Charger", placeholder: "Select option", type: "select", options: ["Included", "Cable only", "Not included"], required: true },
-    { key: "simType", label: "SIM / Region", placeholder: "Select region", type: "select", options: ["Indian Unit (Dual/eSIM)", "Global / Imported"], required: true },
+    { key: "simType", label: "SIM / Connectivity", placeholder: "Select variant", type: "select", options: ["Indian Unit (Dual/eSIM)", "Wi-Fi Only (Indian Unit)", "Global / Imported"], required: true },
   ],
   laptops: [
     { key: "processor", label: "Processor / Chip", placeholder: "e.g. Apple M2, i7-1260P", type: "text", required: true },

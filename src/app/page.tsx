@@ -21,6 +21,8 @@ export default async function HomePage() {
       where: {
         status: { not: "SOLD" },
         approvalStatus: "APPROVED",
+        // Consistent with Nivaar's verified-sellers-only marketplace policy
+        seller: { aadhaarVerified: true },
       },
       orderBy: [{ bumpedAt: "desc" }, { createdAt: "desc" }],
       include: {

@@ -4,6 +4,7 @@ import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import { AppProvider } from "@/components/AppProvider";
 import { Navbar } from "@/components/Navbar";
+import { DemoFeedbackButton } from "@/components/DemoFeedbackButton";
 
 const manrope = Manrope({
   subsets: ["latin"],
@@ -51,7 +52,7 @@ export default function RootLayout({
           </div>
           <main className="flex-1 w-full">{children}</main>
           <footer className="border-t border-[#E3E7DF] bg-white py-8 mt-14">
-            <div className="max-w-[1240px] mx-auto px-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-[13px] text-[#53615D]">
+            <div className="max-w-[1240px] mx-auto px-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 text-[13px] text-[#53615D]">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2.5 text-[#172522]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -70,7 +71,27 @@ export default function RootLayout({
                   Delhi · Gurugram · Noida · Greater Noida · Faridabad · Ghaziabad
                 </div>
               </div>
-              <div className="flex flex-col sm:items-end gap-1">
+
+              <nav
+                aria-label="Footer navigation"
+                className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-medium text-[#172522]"
+              >
+                <a href="/#marketplace-feed" className="hover:text-[#124B43]">
+                  Explore
+                </a>
+                <a href="/sell" className="hover:text-[#124B43]">
+                  Sell a Gadget
+                </a>
+                <a href="/verify" className="hover:text-[#124B43]">
+                  Trust &amp; Verify
+                </a>
+                <a href="/messages" className="hover:text-[#124B43]">
+                  Messages
+                </a>
+                <DemoFeedbackButton />
+              </nav>
+
+              <div className="flex flex-col md:items-end gap-1 text-[12px]">
                 <span>Never pay advance UPI tokens or scan QR codes to receive money.</span>
                 <span className="font-semibold text-[#124B43]">
                   Meet at CCTV-covered Metro &amp; Mall exchange zones.

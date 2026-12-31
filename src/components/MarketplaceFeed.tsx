@@ -111,9 +111,27 @@ export function MarketplaceFeed({
   const [freshOnly, setFreshOnly] = useState(searchParams.get("fresh") === "true");
   const [minPrice, setMinPrice] = useState(searchParams.get("minPrice") || "");
   const [maxPrice, setMaxPrice] = useState(searchParams.get("maxPrice") || "");
+  const [storageFilter, setStorageFilter] = useState(searchParams.get("storage") || "");
+  const [ramFilter, setRamFilter] = useState(searchParams.get("ram") || "");
+  const [minBattery, setMinBattery] = useState(searchParams.get("minBattery") || "");
   const [specKey, setSpecKey] = useState(searchParams.get("specKey") || "");
   const [specVal, setSpecVal] = useState(searchParams.get("specVal") || "");
   const [sort, setSort] = useState(searchParams.get("sort") || "newest");
+
+  const priceValidationError = (() => {
+    const min = minPrice.trim() !== "" ? Number(minPrice) : null;
+    const max = maxPrice.trim() !== "" ? Number(maxPrice) : null;
+    if (min !== null && (Number.isNaN(min) || min < 0)) {
+      return "Minimum price cannot be negative.";
+    }
+    if (max !== null && (Number.isNaN(max) || max < 0)) {
+      return "Maximum price cannot be negative.";
+    }
+    if (min !== null && max !== null && min > max) {
+      return "Minimum price cannot be greater than maximum price.";
+    }
+    return "";
+  })();
 
   // Selectable category-specific filters derived from existing product spec schema
   const categorySelectSpecs =
@@ -132,6 +150,9 @@ export function MarketplaceFeed({
     if (freshOnly) sp.set("fresh", "true");
     if (minPrice.trim() && Number(minPrice) >= 0) sp.set("minPrice", minPrice.trim());
     if (maxPrice.trim() && Number(maxPrice) > 0) sp.set("maxPrice", maxPrice.trim());
+    if (storageFilter) sp.set("storage", storageFilter);
+    if (ramFilter) sp.set("ram", ramFilter);
+    if (minBattery) sp.set("minBattery", minBattery);
     if (category !== "all" && specKey && specVal) {
       sp.set("specKey", specKey);
       sp.set("specVal", specVal);
@@ -148,12 +169,20 @@ export function MarketplaceFeed({
     freshOnly,
     minPrice,
     maxPrice,
+    storageFilter,
+    ramFilter,
+    minBattery,
     specKey,
     specVal,
     sort,
   ]);
 
   const fetchListings = useCallback(async () => {
+    if (priceValidationError) {
+      setLoading(false);
+      setFetchError(priceValidationError);
+      return;
+    }
     const seq = ++fetchSeqRef.current;
     setLoading(true);
     setFetchError("");
@@ -182,7 +211,7 @@ export function MarketplaceFeed({
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
-  }, [buildParams, sort]);
+  }, [buildParams, sort, priceValidationError]);
 
   useEffect(() => {
     if (firstMountRef.current) {
@@ -198,6 +227,9 @@ export function MarketplaceFeed({
     setLoading(true);
     setFetchError("");
     setCategory(nextCat);
+    setStorageFilter("");
+    setRamFilter("");
+    setMinBattery("");
     setSpecKey("");
     setSpecVal("");
   };
@@ -241,6 +273,9 @@ export function MarketplaceFeed({
     setFreshOnly(false);
     setMinPrice("");
     setMaxPrice("");
+    setStorageFilter("");
+    setRamFilter("");
+    setMinBattery("");
     setSpecKey("");
     setSpecVal("");
     setSort("newest");
@@ -256,6 +291,9 @@ export function MarketplaceFeed({
     freshOnly ||
     minPrice.trim().length > 0 ||
     maxPrice.trim().length > 0 ||
+    Boolean(storageFilter) ||
+    Boolean(ramFilter) ||
+    Boolean(minBattery) ||
     Boolean(specVal);
 
   const activeFilterCount = [
@@ -265,6 +303,9 @@ export function MarketplaceFeed({
     freshOnly,
     minPrice.trim().length > 0,
     maxPrice.trim().length > 0,
+    Boolean(storageFilter),
+    Boolean(ramFilter),
+    Boolean(minBattery),
     Boolean(specVal),
     city !== "All NCR",
   ].filter(Boolean).length;
@@ -393,12 +434,78 @@ export function MarketplaceFeed({
         </div>
       </div>
 
-      {/* Category-Specific Filters powered by existing spec schema */}
-      {categorySelectSpecs.length > 0 && (
+      {/* Category-Specific Filters (incl. common Smartphone & Laptop filters) */}
+      {(categorySelectSpecs.length > 0 || category === "phones" || category === "laptops") && (
         <div className="flex flex-wrap items-center gap-2 pt-1 text-[13px]">
           <span className="text-[12px] font-semibold text-[#53615D]">
             {CATEGORIES.find((c) => c.id === category)?.shortLabel} filters:
           </span>
+
+          {(category === "phones" || category === "laptops") && (
+            <select
+              aria-label="Filter by storage"
+              value={storageFilter}
+              onChange={(e) => {
+                setLoading(true);
+                setStorageFilter(e.target.value);
+              }}
+              className={`px-2.5 py-1.5 rounded-[10px] border text-[13px] focus:outline-none focus:border-[#124B43] ${
+                storageFilter
+                  ? "border-[#124B43] bg-[#E9F1EE] text-[#124B43] font-semibold"
+                  : "border-[#CFD6CC] bg-white text-[#172522]"
+              }`}
+            >
+              <option value="">All Storage</option>
+              <option value="128GB">128GB</option>
+              <option value="256GB">256GB</option>
+              <option value="512GB">512GB</option>
+              <option value="1TB">1TB</option>
+            </select>
+          )}
+
+          {category === "laptops" && (
+            <select
+              aria-label="Filter by RAM"
+              value={ramFilter}
+              onChange={(e) => {
+                setLoading(true);
+                setRamFilter(e.target.value);
+              }}
+              className={`px-2.5 py-1.5 rounded-[10px] border text-[13px] focus:outline-none focus:border-[#124B43] ${
+                ramFilter
+                  ? "border-[#124B43] bg-[#E9F1EE] text-[#124B43] font-semibold"
+                  : "border-[#CFD6CC] bg-white text-[#172522]"
+              }`}
+            >
+              <option value="">All RAM</option>
+              <option value="8GB">8GB</option>
+              <option value="16GB">16GB</option>
+              <option value="32GB">32GB</option>
+            </select>
+          )}
+
+          {(category === "phones" || category === "laptops") && (
+            <select
+              aria-label="Filter by minimum battery health"
+              value={minBattery}
+              onChange={(e) => {
+                setLoading(true);
+                setMinBattery(e.target.value);
+              }}
+              className={`px-2.5 py-1.5 rounded-[10px] border text-[13px] focus:outline-none focus:border-[#124B43] ${
+                minBattery
+                  ? "border-[#124B43] bg-[#E9F1EE] text-[#124B43] font-semibold"
+                  : "border-[#CFD6CC] bg-white text-[#172522]"
+              }`}
+            >
+              <option value="">Any Battery %</option>
+              <option value="80">80%+ Battery</option>
+              <option value="85">85%+ Battery</option>
+              <option value="90">90%+ Battery</option>
+              <option value="95">95%+ Battery</option>
+            </select>
+          )}
+
           {categorySelectSpecs.slice(0, 3).map((field) => {
             const isSelectedField = specKey === field.key;
             return (
