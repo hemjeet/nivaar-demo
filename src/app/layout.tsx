@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Manrope } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import { AppProvider } from "@/components/AppProvider";
 import { Navbar } from "@/components/Navbar";
@@ -78,6 +79,7 @@ export default function RootLayout({
             </div>
           </footer>
         </AppProvider>
+        <Analytics />
       </body>
     </html>
   );
