@@ -48,6 +48,25 @@ export async function POST(req: NextRequest) {
 
   const buffer = Buffer.from(await file.arrayBuffer());
 
+  // Verify actual image file signature (magic bytes) to prevent spoofed MIME uploads
+  const isJpeg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng =
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47;
+  const isWebp =
+    buffer.length >= 12 &&
+    buffer.toString("ascii", 0, 4) === "RIFF" &&
+    buffer.toString("ascii", 8, 12) === "WEBP";
+  if (!isJpeg && !isPng && !isWebp) {
+    return NextResponse.json(
+      { error: "Uploaded file content is not a valid JPG, PNG, or WebP image" },
+      { status: 400 }
+    );
+  }
+
   // Automatically store in AWS S3 / Cloudflare R2 in production
   if (isCloudStorageConfigured()) {
     try {

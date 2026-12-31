@@ -27,6 +27,18 @@ export async function PATCH(
   if (msg.thread.sellerId !== user.id && msg.thread.buyerId !== user.id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  if (msg.senderId === user.id) {
+    return NextResponse.json(
+      { error: "Only the recipient of an offer can accept or decline it." },
+      { status: 403 }
+    );
+  }
+  if (msg.offerStatus !== "PENDING") {
+    return NextResponse.json(
+      { error: "This offer has already been responded to." },
+      { status: 409 }
+    );
+  }
 
   const body = await req.json();
   const parsed = updateOfferSchema.safeParse(body);

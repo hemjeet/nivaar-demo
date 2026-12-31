@@ -267,8 +267,11 @@ export async function POST(req: NextRequest) {
       boxAvailable: d.boxAvailable,
       warrantyActive: d.warrantyActive,
       warrantyNote: d.warrantyActive ? d.warrantyNote || "Under Warranty" : "Expired",
-      imeiMasked: d.imeiMasked || "",
-      imeiChecked: d.imeiChecked || d.imeiMasked.length >= 4,
+      // Mask seller-entered IMEI/serial immediately; never self-certify as independently checked
+      imeiMasked: d.imeiMasked
+        ? `••••${d.imeiMasked.replace(/\s|-/g, "").slice(-4)}`
+        : "",
+      imeiChecked: false,
       screenCondition: d.screenCondition,
       bodyCondition: d.bodyCondition,
       portsOk: d.portsOk,

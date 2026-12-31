@@ -63,7 +63,6 @@ export const authUserSelect = {
   phoneVerified: true,
   idVerified: true,
   aadhaarVerified: true,
-  aadhaarLast4: true,
   aadhaarVerifiedAt: true,
   idReviewStatus: true,
   idReviewNote: true,

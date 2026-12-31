@@ -7,7 +7,7 @@ export interface PublicUserDTO {
   phoneVerified: boolean;
   idVerified: boolean;
   aadhaarVerified: boolean;
-  aadhaarLast4: string | null;
+  aadhaarLast4?: string | null;
   idReviewStatus?: string;
   idReviewNote?: string | null;
   idProofType?: string | null;

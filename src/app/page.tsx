@@ -17,7 +17,10 @@ export default async function HomePage() {
   const savedSet = new Set(savedRows.map((s) => s.listingId));
 
   const rows = await prisma.listing.findMany({
-    where: { status: { not: "SOLD" } },
+    where: {
+      status: { not: "SOLD" },
+      approvalStatus: "APPROVED",
+    },
     orderBy: [{ bumpedAt: "desc" }, { createdAt: "desc" }],
     include: {
       seller: { select: publicUserSelect },

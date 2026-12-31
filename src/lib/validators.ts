@@ -1,6 +1,30 @@
 import { z } from "zod";
 import { NCR_CITIES, CONDITION_GRADES } from "./constants";
 
+const safeMediaUrl = z
+  .string()
+  .trim()
+  .refine(
+    (v) =>
+      v.startsWith("https://") ||
+      v.startsWith("http://localhost") ||
+      v.startsWith("/uploads/") ||
+      v.startsWith("/seed/"),
+    "Invalid image URL"
+  );
+
+const safeBillUrl = z
+  .string()
+  .trim()
+  .refine(
+    (v) =>
+      v.startsWith("private://") ||
+      v.startsWith("https://") ||
+      v.startsWith("/uploads/") ||
+      v.startsWith("/seed/"),
+    "Invalid invoice reference"
+  );
+
 export const createListingSchema = z.object({
   category: z.enum(["phones", "laptops", "pc", "audio", "cameras", "gaming"]),
   brand: z.string().trim().min(1, "Brand is required").max(60),
@@ -16,7 +40,7 @@ export const createListingSchema = z.object({
   conditionGrade: z.enum(CONDITION_GRADES),
   batteryHealth: z.coerce.number().int().min(50).max(100).nullable().optional(),
   billAvailable: z.boolean().default(false),
-  billUrl: z.string().trim().nullable().optional(),
+  billUrl: safeBillUrl.nullable().optional(),
   boxAvailable: z.boolean().default(false),
   warrantyActive: z.boolean().default(false),
   warrantyNote: z.string().trim().max(120).optional().default("Expired"),
@@ -35,7 +59,7 @@ export const createListingSchema = z.object({
   city: z.enum(NCR_CITIES),
   locality: z.string().trim().min(2, "Locality/sector is required").max(80),
   meetupZone: z.string().trim().min(2, "Pick a safe public meetup zone").max(120),
-  photos: z.array(z.string()).max(6).default([]),
+  photos: z.array(safeMediaUrl).max(6).default([]),
 });
 
 export const updateListingSchema = z.object({
@@ -80,6 +104,11 @@ export const registerSchema = z.object({
   endUserOnly: z.literal(true, {
     errorMap: () => ({
       message: "Confirm you are registering as an individual end-user, not a dealer.",
+    }),
+  }),
+  ageConfirmed: z.literal(true, {
+    errorMap: () => ({
+      message: "You must be 18 or older to create a Nivaar account and meet for exchanges.",
     }),
   }),
 });

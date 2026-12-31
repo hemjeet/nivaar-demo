@@ -94,12 +94,16 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ body: text.trim(), kind: "TEXT" }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setMessages((prev) => [...prev, data.message]);
-        setDraft("");
-        loadThreads();
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Message failed to send");
+        return;
       }
+      setMessages((prev) => [...prev, data.message]);
+      setDraft("");
+      loadThreads();
+    } catch {
+      showToast("Network error — message not sent");
     } finally {
       setSending(false);
     }
@@ -137,15 +141,24 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
   };
 
   const respondOffer = async (messageId: string, status: "ACCEPTED" | "DECLINED") => {
-    const res = await fetch(`/api/offers/${messageId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok && activeId) {
-      showToast(status === "ACCEPTED" ? "Offer accepted!" : "Offer declined");
-      loadMessages(activeId);
-      loadThreads();
+    try {
+      const res = await fetch(`/api/offers/${messageId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Could not update offer");
+        return;
+      }
+      if (activeId) {
+        showToast(status === "ACCEPTED" ? "Offer accepted!" : "Offer declined");
+        loadMessages(activeId);
+        loadThreads();
+      }
+    } catch {
+      showToast("Network error — please retry");
     }
   };
 
@@ -289,27 +302,27 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
                   );
                 }
                 if (m.kind === "OFFER") {
-                  const isSeller = activeThread.sellerId === user?.id;
+                  const isRecipient = m.senderId !== user?.id;
                   return (
                     <div
                       key={m.id}
                       className={`${
                         mine ? "ml-auto" : "mr-auto"
-                      } max-w-[85%] rounded-xl bg-white border border-[#008F6F]/50 p-3.5 shadow-sm space-y-1.5 text-xs`}
+                      } max-w-[85%] rounded-xl bg-white border border-[#124B43]/30 p-3.5 shadow-sm space-y-1.5 text-xs`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#00664F]">
+                        <span className="font-bold text-[#124B43]">
                           STRUCTURED OFFER
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-[#F5F6F8] font-semibold text-[#2C2C2D]">
+                        <span className="px-2 py-0.5 rounded bg-[#EFF2EB] font-semibold text-[#172522]">
                           {m.offerStatus}
                         </span>
                       </div>
-                      <div className="text-lg font-extrabold text-[#141414] tabular-nums">
+                      <div className="text-lg font-extrabold price-text text-[#172522] tabular-nums">
                         {formatINR(m.offerAmountInr ?? 0)}
                       </div>
-                      <div className="text-[#57585A]">{m.body}</div>
-                      {m.offerStatus === "PENDING" && isSeller && (
+                      <div className="text-[#4B5C57]">{m.body}</div>
+                      {m.offerStatus === "PENDING" && isRecipient && (
                         <div className="flex gap-2 pt-2">
                           <button
                             onClick={() => respondOffer(m.id, "ACCEPTED")}

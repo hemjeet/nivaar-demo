@@ -1,13 +1,20 @@
 import type { Metadata } from "next";
-import { Outfit } from "next/font/google";
+import { Inter, Manrope } from "next/font/google";
 import "./globals.css";
 import { AppProvider } from "@/components/AppProvider";
 import { Navbar } from "@/components/Navbar";
 
-const outfit = Outfit({
+const manrope = Manrope({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-outfit",
+  weight: ["600", "700", "800"],
+  variable: "--font-manrope",
+  display: "swap",
+});
+
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-inter",
   display: "swap",
 });
 
@@ -25,23 +32,23 @@ export default function RootLayout({
   const isDemoMode = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
   return (
-    <html lang="en" className={outfit.variable}>
-      <body className="min-h-screen flex flex-col bg-white text-[#2C2C2D]">
+    <html lang="en" className={`${manrope.variable} ${inter.variable}`}>
+      <body className="min-h-screen flex flex-col bg-[#F7F8F4] text-[#172522]">
         <AppProvider>
           {isDemoMode && (
-            <div className="bg-[#124943] text-white text-xs py-1.5 px-4 text-center font-medium">
-              <span className="inline-block px-1.5 py-0.5 mr-2 rounded bg-[#b3e464] text-[#124943] font-extrabold text-[10px] uppercase tracking-wide">
+            <div className="bg-[#124B43] text-white text-xs py-1.5 px-4 text-center font-medium">
+              <span className="inline-block px-1.5 py-0.5 mr-2 rounded bg-[#B9EA66] text-[#124B43] font-bold text-[10px] uppercase tracking-wide">
                 Demo
               </span>
-              Preview sandbox with sample NCR listings &amp; one-click demo accounts — not for real transactions.
+              Preview sandbox — sample listings, simulated verification, reviews &amp; price bands for evaluation only.
             </div>
           )}
           <Navbar />
           <main className="flex-1 w-full">{children}</main>
-          <footer className="border-t border-[#F0F1F1] bg-[#FAFAFB] py-8 mt-14">
-            <div className="max-w-[1240px] mx-auto px-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#73767C]">
+          <footer className="border-t border-[#E3E7DF] bg-white py-8 mt-14">
+            <div className="max-w-[1240px] mx-auto px-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-[13px] text-[#53615D]">
               <div className="space-y-1.5">
-                <div className="flex items-center gap-2.5 font-bold text-[#2C2C2D]">
+                <div className="flex items-center gap-2.5 text-[#172522]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/brand/nivaar-logo.png"
@@ -50,18 +57,18 @@ export default function RootLayout({
                     height={174}
                     className="h-5 w-auto object-contain"
                   />
-                  <span className="text-[#73767C] font-medium">
-                    — Trust-First Electronics Marketplace
+                  <span className="text-[#53615D] font-normal">
+                    — Pre-owned electronics in Delhi NCR
                   </span>
                 </div>
                 <div>
                   Delhi · Gurugram · Noida · Greater Noida · Faridabad · Ghaziabad
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-4">
-                <span>Never pay advance UPI tokens or scan QR codes.</span>
-                <span className="font-semibold text-[#008F6F]">
-                  Meet at CCTV-covered Metro &amp; Mall zones.
+              <div className="flex flex-col sm:items-end gap-1">
+                <span>Never pay advance UPI tokens or scan QR codes to receive money.</span>
+                <span className="font-semibold text-[#124B43]">
+                  Meet at CCTV-covered Metro &amp; Mall exchange zones.
                 </span>
               </div>
             </div>

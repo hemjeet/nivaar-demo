@@ -30,19 +30,26 @@ function DashboardContent() {
   const [savedListings, setSavedListings] = useState<ListingDTO[]>([]);
   const [threads, setThreads] = useState<ThreadDTO[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   const loadDashboard = useCallback(async () => {
     if (!user) return;
     setLoading(true);
+    setLoadError("");
     try {
       const [mRes, sRes, cRes] = await Promise.all([
         fetch("/api/listings?mine=true", { cache: "no-store" }),
         fetch("/api/listings?saved=true", { cache: "no-store" }),
         fetch("/api/chats", { cache: "no-store" }),
       ]);
+      if (!mRes.ok || !sRes.ok || !cRes.ok) {
+        setLoadError("Could not refresh all dashboard data. Please retry.");
+      }
       if (mRes.ok) setMyListings((await mRes.json()).listings || []);
       if (sRes.ok) setSavedListings((await sRes.json()).listings || []);
       if (cRes.ok) setThreads((await cRes.json()).threads || []);
+    } catch {
+      setLoadError("Network error while loading your dashboard.");
     } finally {
       setLoading(false);
     }
@@ -129,14 +136,14 @@ function DashboardContent() {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg font-bold text-[#141414]">{user.name}</h1>
               {user.aadhaarVerified ? (
-                <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded brand-pill">
+                <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full brand-pill">
                   <BadgeCheck className="w-3.5 h-3.5" />
-                  Aadhaar Verified (•••• {user.aadhaarLast4 || "XXXX"})
+                  Identity Verified
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900">
+                <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">
                   <ShieldAlert className="w-3.5 h-3.5" />
-                  Aadhaar Pending
+                  Verification Pending
                 </span>
               )}
             </div>
@@ -227,7 +234,19 @@ function DashboardContent() {
         ))}
       </div>
 
-      {loading && <div className="text-xs text-[#73767C] py-6">Refreshing...</div>}
+      {loadError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            onClick={loadDashboard}
+            className="px-3 py-1 rounded-md bg-white border border-rose-300 font-semibold text-rose-800 hover:bg-rose-100"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {loading && <div className="text-xs text-[#667570] py-6">Refreshing your dashboard...</div>}
 
       {!loading && tab === "listings" && (
         <div className="divide-y divide-[#F0F1F1] border-y border-[#F0F1F1]">

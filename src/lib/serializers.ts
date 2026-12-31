@@ -11,7 +11,6 @@ export const publicUserSelect = {
   phoneVerified: true,
   idVerified: true,
   aadhaarVerified: true,
-  aadhaarLast4: true,
   isAdmin: true,
   accountType: true,
   responseRate: true,
@@ -58,12 +57,22 @@ export function serializeListing(
     conditionGrade: row.conditionGrade,
     batteryHealth: row.batteryHealth,
     billAvailable: row.billAvailable,
-    billUrl: row.billUrl,
+    // Never expose raw private invoice storage keys or unredacted invoice URLs publicly
+    billUrl:
+      typeof row.billUrl === "string" &&
+      row.billUrl &&
+      !row.billUrl.startsWith("private://")
+        ? row.billUrl
+        : null,
     boxAvailable: row.boxAvailable,
     warrantyActive: row.warrantyActive,
     warrantyNote: row.warrantyNote,
-    imeiMasked: row.imeiMasked,
-    imeiChecked: row.imeiChecked,
+    // Mask IMEI publicly even if a seller typed extra digits
+    imeiMasked: row.imeiMasked
+      ? `••••${String(row.imeiMasked).replace(/\s|-/g, "").slice(-4)}`
+      : "",
+    // Only independently verified IMEIs should be true; seller-entered stays false
+    imeiChecked: Boolean(row.imeiChecked),
     screenCondition: row.screenCondition,
     bodyCondition: row.bodyCondition,
     portsOk: row.portsOk,

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   CATEGORIES,
+  CATEGORY_LABEL_MAP,
   CONDITION_GRADES,
   MEETUP_ZONES,
   NCR_CITIES,
@@ -23,10 +24,21 @@ import {
 } from "@/lib/constants";
 import {
   getSpecFieldsForCategory,
+  getSpecLabel,
   validateCategorySpecs,
 } from "@/lib/categorySpecs";
 import type { RealisticPriceSuggestion } from "@/lib/pricing";
 import { useApp } from "@/components/AppProvider";
+
+const STEPS = [
+  "Category",
+  "Product info",
+  "Specs",
+  "Condition",
+  "Photos & bill",
+  "Price",
+  "Preview",
+] as const;
 
 export default function SellPage() {
   const router = useRouter();
@@ -34,20 +46,24 @@ export default function SellPage() {
 
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState<"photo" | "bill" | null>(null);
   const [error, setError] = useState("");
 
-  // Step 1 — Device + MANDATORY category-specific specs
+  // Stage 1 — Category
   const [category, setCategory] = useState<string>("phones");
+
+  // Stage 2 — Product Information
   const [brand, setBrand] = useState("Apple");
   const [model, setModel] = useState("");
   const [storage, setStorage] = useState("256GB");
   const [ram, setRam] = useState("");
   const [purchaseYear, setPurchaseYear] = useState(2024);
   const [imeiMasked, setImeiMasked] = useState("");
+
+  // Stage 3 — Mandatory Category Specifications
   const [categorySpecs, setCategorySpecs] = useState<Record<string, string>>({});
 
-  // Step 2 — Condition & Bill
+  // Stage 4 — Condition & Repair History
   const [conditionGrade, setConditionGrade] =
     useState<(typeof CONDITION_GRADES)[number]>("Like New");
   const [screenCondition, setScreenCondition] = useState("Flawless");
@@ -56,19 +72,21 @@ export default function SellPage() {
   const [portsOk, setPortsOk] = useState(true);
   const [previousRepairs, setPreviousRepairs] = useState(false);
   const [defectsNote, setDefectsNote] = useState("");
-  const [billAvailable, setBillAvailable] = useState(true);
-  const [billUrl, setBillUrl] = useState<string | null>(null);
   const [boxAvailable, setBoxAvailable] = useState(true);
   const [warrantyActive, setWarrantyActive] = useState(false);
   const [warrantyNote, setWarrantyNote] = useState("Under Warranty (6 mo left)");
 
-  // Step 3 — Realistic Pricing Suggestion
+  // Stage 5 — Images & Supporting Documents
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [billAvailable, setBillAvailable] = useState(true);
+  const [billUrl, setBillUrl] = useState<string | null>(null);
+
+  // Stage 6 — Price
   const [priceInr, setPriceInr] = useState<number>(52000);
   const [negotiable, setNegotiable] = useState(true);
   const [priceHint, setPriceHint] = useState<RealisticPriceSuggestion | null>(null);
 
-  // Step 4 — Photos, Meetup & End-User Declaration
-  const [photos, setPhotos] = useState<string[]>([]);
+  // Stage 7 — Preview, Meetup & Declaration
   const [city, setCity] = useState<string>("Gurugram");
   const [locality, setLocality] = useState("");
   const [meetupZone, setMeetupZone] = useState(MEETUP_ZONES.Gurugram[0]);
@@ -80,35 +98,37 @@ export default function SellPage() {
   const specValidation = validateCategorySpecs(category, categorySpecs);
   const completedSpecCount = specDefs.length - specValidation.missing.length;
 
-  // Reset category-specific inputs whenever category switches
   const handleCategoryChange = (next: string) => {
     setCategory(next);
     setCategorySpecs({});
   };
 
-  // Live realistic price suggestion from server (benchmarks + real NCR DB comps)
   useEffect(() => {
     const t = setTimeout(async () => {
-      const sp = new URLSearchParams({
-        category,
-        brand,
-        model,
-        purchaseYear: String(purchaseYear),
-        conditionGrade,
-        billAvailable: String(billAvailable),
-        warrantyActive: String(warrantyActive),
-        previousRepairs: String(previousRepairs),
-        askingPrice: String(priceInr || 0),
-      });
-      if (hasBatteryField) sp.set("batteryHealth", String(batteryHealth));
-      const res = await fetch(`/api/pricing/suggest?${sp.toString()}`, {
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPriceHint(data.suggestion);
+      try {
+        const sp = new URLSearchParams({
+          category,
+          brand,
+          model,
+          purchaseYear: String(purchaseYear),
+          conditionGrade,
+          billAvailable: String(billAvailable),
+          warrantyActive: String(warrantyActive),
+          previousRepairs: String(previousRepairs),
+          askingPrice: String(priceInr || 0),
+        });
+        if (hasBatteryField) sp.set("batteryHealth", String(batteryHealth));
+        const res = await fetch(`/api/pricing/suggest?${sp.toString()}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setPriceHint(data.suggestion);
+        }
+      } catch {
+        // Non-blocking price hint
       }
-    }, 240);
+    }, 260);
     return () => clearTimeout(t);
   }, [
     category,
@@ -126,11 +146,11 @@ export default function SellPage() {
 
   const uploadFile = async (file: File, target: "photo" | "bill") => {
     if (!user) {
-      openAuthModal();
-      showToast("Sign in to upload photos");
+      openAuthModal("login");
+      showToast("Log in to upload files");
       return;
     }
-    setUploading(true);
+    setUploading(target);
     setError("");
     try {
       const fd = new FormData();
@@ -139,57 +159,83 @@ export default function SellPage() {
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Upload failed");
+        setError(data.error || "Upload failed. Check file type (JPG/PNG/WebP) and size (max 5 MB).");
         return;
       }
       if (target === "bill") {
         setBillUrl(data.url);
         setBillAvailable(true);
-        showToast("Invoice preview attached");
+        showToast("Redacted invoice attached privately");
       } else {
         setPhotos((prev) => [...prev, data.url].slice(0, 6));
         showToast("Photo uploaded");
       }
+    } catch {
+      setError("Network error while uploading file. Please retry.");
     } finally {
-      setUploading(false);
+      setUploading(null);
     }
   };
 
-  const handleNextFromStep1 = () => {
-    if (!brand.trim() || !model.trim() || !storage.trim()) {
-      setError("Brand, Model, and Storage/Primary Spec are mandatory.");
-      return;
+  const validateStep = (n: number): string | null => {
+    if (n === 2) {
+      if (!brand.trim() || !model.trim() || !storage.trim()) {
+        return "Brand, Model, and Storage / Primary Spec are required.";
+      }
     }
-    if (!specValidation.ok) {
-      setError(
-        `Complete mandatory ${category} fields before continuing: ${specValidation.missing.join(", ")}`
-      );
+    if (n === 3 && !specValidation.ok) {
+      return `Please complete mandatory ${CATEGORY_LABEL_MAP[category]} fields: ${specValidation.missing.join(", ")}`;
+    }
+    if (n === 6 && (!priceInr || priceInr < 500)) {
+      return "Please enter a realistic asking price of at least ₹500.";
+    }
+    return null;
+  };
+
+  const goNext = () => {
+    const err = validateStep(step);
+    if (err) {
+      setError(err);
       return;
     }
     setError("");
-    setStep(2);
+    setStep((s) => Math.min(STEPS.length, s + 1));
   };
 
   const handlePublish = async () => {
     if (!user) {
-      openAuthModal();
+      openAuthModal("login");
       return;
     }
     if (!user.aadhaarVerified) {
       router.push("/verify");
       return;
     }
-    if (!specValidation.ok) {
-      setStep(1);
-      setError(`Missing mandatory specs: ${specValidation.missing.join(", ")}`);
+    const err2 = validateStep(2);
+    if (err2) {
+      setStep(2);
+      setError(err2);
+      return;
+    }
+    const err3 = validateStep(3);
+    if (err3) {
+      setStep(3);
+      setError(err3);
+      return;
+    }
+    if (!locality.trim()) {
+      setError("Please enter your approximate locality or sector.");
+      return;
+    }
+    if (description.trim().length < 15) {
+      setError("Please add an honest description (at least 15 characters).");
       return;
     }
     if (!endUserDeclared) {
-      setError(
-        "Please confirm you are an individual owner (no dealers/brokers allowed)."
-      );
+      setError("Please confirm you are an individual owner — not a dealer or broker.");
       return;
     }
+
     setError("");
     setSubmitting(true);
     try {
@@ -202,9 +248,7 @@ export default function SellPage() {
           brand,
           model,
           title: computedTitle,
-          description:
-            description.trim() ||
-            `Personal ${brand} ${model} (${storage}) available for in-person inspection at ${meetupZone}, ${city}.`,
+          description: description.trim(),
           storage,
           ram,
           purchaseYear,
@@ -218,8 +262,10 @@ export default function SellPage() {
           boxAvailable,
           warrantyActive,
           warrantyNote: warrantyActive ? warrantyNote : "Expired",
-          imeiMasked,
-          imeiChecked: imeiMasked.trim().length >= 4,
+          imeiMasked: imeiMasked.trim()
+            ? `••••${imeiMasked.replace(/\s|-/g, "").slice(-4)}`
+            : "",
+          imeiChecked: false,
           screenCondition,
           bodyCondition,
           portsOk,
@@ -229,190 +275,219 @@ export default function SellPage() {
             (previousRepairs ? "Previous repair disclosed" : "None disclosed"),
           endUserDeclared: true,
           city,
-          locality: locality.trim() || "Central Sector",
+          locality: locality.trim(),
           meetupZone,
           photos,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Could not publish listing");
+        setError(data.error || "Could not publish listing. Please review your details.");
         return;
       }
       if (data.heldForReview) {
         showToast("Submitted for moderation review before going live");
         router.push("/dashboard");
       } else {
-        showToast("Approved & published live!");
+        showToast("Listing published live!");
         router.push(`/listings/${data.listing.id}`);
       }
+    } catch {
+      setError("Network error while submitting listing. Your entries are saved — please retry.");
     } finally {
       setSubmitting(false);
     }
   };
 
-  const stepLabels = [
-    "1. Device & Mandatory Specs",
-    "2. Condition & Bill",
-    "3. Realistic Pricing",
-    "4. Photos & Declaration",
-  ];
+  const progressPct = Math.round((step / STEPS.length) * 100);
+  const computedTitle = `${brand.trim()} ${model.trim()} ${storage.trim()}`.trim();
 
   return (
-    <div className="max-w-[920px] mx-auto px-4 py-8 space-y-6">
+    <div className="max-w-[880px] mx-auto px-4 py-8 space-y-6">
+      {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#141414]">Post a Gadget</h1>
-          <p className="text-xs text-[#57585A] mt-0.5">
-            No spam · No ads · End-users only · Max 3 active listings per verified user.
+          <h1 className="font-heading text-[26px] sm:text-[30px] font-extrabold text-[#172522] tracking-tight">
+            Sell Your Gadget
+          </h1>
+          <p className="text-[14px] text-[#53615D] mt-0.5">
+            Individual owners only · No listing fees · Max 3 active posts per account.
           </p>
         </div>
         {user?.aadhaarVerified && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold brand-pill">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold brand-pill">
             <BadgeCheck className="w-4 h-4" />
-            Aadhaar Verified (•••• {user.aadhaarLast4 || "XXXX"})
+            Identity Verified
           </span>
         )}
       </div>
 
-      {/* Hard Verification Gate Banner */}
+      {/* Verification Gate */}
       {!user ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-amber-900">
           <span>
-            <strong>Verified Users Only:</strong> Sign in and complete Aadhaar verification
-            before posting a listing.
+            <strong>Verified sellers only:</strong> Log in and complete identity
+            verification before publishing a listing.
           </span>
           <button
-            onClick={() => openAuthModal()}
-            className="brand-btn px-4 py-2 rounded-md font-bold"
+            type="button"
+            onClick={() => openAuthModal("login")}
+            className="brand-btn px-4 py-2 rounded-[10px] text-[13px]"
           >
-            Sign in
+            Log in
           </button>
         </div>
       ) : !user.aadhaarVerified ? (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-amber-900">
           <span>
-            <strong>Aadhaar Verification Required:</strong> To block spam &amp; dealers,
-            verify your account before publishing.
+            <strong>Identity Verification Required:</strong> Complete verification
+            once to keep Nivaar free from dealers and spam.
           </span>
           <Link
             href="/verify"
-            className="brand-btn px-4 py-2 rounded-md font-bold shrink-0"
+            className="brand-btn px-4 py-2 rounded-[10px] text-[13px] shrink-0"
           >
-            Verify Aadhaar Now →
+            Verify Now →
           </Link>
         </div>
       ) : null}
 
-      {/* Progress Stepper */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {stepLabels.map((lbl, idx) => {
-          const n = idx + 1;
-          const active = n === step;
-          const done = n < step;
-          return (
-            <button
-              key={lbl}
-              type="button"
-              onClick={() => setStep(n)}
-              className="text-left space-y-1.5"
-            >
-              <div
-                className={`h-1.5 rounded-full transition ${
-                  done || active ? "bg-[#008F6F]" : "bg-[#E5E7EB]"
-                }`}
-              />
-              <div
-                className={`text-xs font-semibold ${
-                  active ? "text-[#141414]" : "text-[#73767C]"
+      {/* 7-Stage Progress Bar */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between text-[13px]">
+          <span className="font-semibold text-[#172522]">
+            Step {step} of {STEPS.length}: {STEPS[step - 1]}
+          </span>
+          <span className="text-[#53615D] tabular-nums">{progressPct}%</span>
+        </div>
+        <div className="h-2 rounded-full bg-[#E3E7DF] overflow-hidden">
+          <div
+            className="h-full bg-[#124B43] transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
+          {STEPS.map((label, idx) => {
+            const n = idx + 1;
+            const active = n === step;
+            const done = n < step;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => {
+                  setError("");
+                  setStep(n);
+                }}
+                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition ${
+                  active
+                    ? "bg-[#124B43] text-white font-semibold"
+                    : done
+                      ? "bg-[#E9F1EE] text-[#124B43]"
+                      : "bg-white border border-[#E3E7DF] text-[#53615D] hover:border-[#124B43]"
                 }`}
               >
-                {lbl}
-              </div>
-            </button>
-          );
-        })}
+                {n}. {label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Form Card */}
-      <div className="rounded-xl border border-[#E5E7EB] bg-white p-6 space-y-5 shadow-xs">
+      {/* Stage Card */}
+      <div className="card-surface p-5 sm:p-7 space-y-5">
         {step === 1 && (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-[#141414]">
-                Category &amp; Mandatory Specs
+          <div className="space-y-4">
+            <div>
+              <h2 className="font-heading text-[20px] font-bold text-[#172522]">
+                1. Choose a category
               </h2>
-              <span
-                className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                  specValidation.ok
-                    ? "brand-pill"
-                    : "bg-amber-50 text-amber-800"
-                }`}
-              >
-                {completedSpecCount}/{specDefs.length} category fields complete
-              </span>
+              <p className="text-[13px] text-[#53615D] mt-0.5">
+                Electronics only — each category requires its own transparent spec checklist.
+              </p>
             </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {CATEGORIES.map((c) => (
                 <button
                   type="button"
                   key={c.id}
                   onClick={() => handleCategoryChange(c.id)}
-                  className={`px-3 py-3 rounded-lg border text-left text-xs font-semibold transition ${
+                  className={`p-4 rounded-[12px] border text-left transition ${
                     category === c.id
-                      ? "border-[#008F6F] bg-[#EAF8F4] text-[#00664F]"
-                      : "border-[#E5E7EB] bg-white text-[#2C2C2D] hover:border-[#CBD5E1]"
+                      ? "border-[#124B43] bg-[#E9F1EE] text-[#124B43]"
+                      : "border-[#E3E7DF] bg-white text-[#172522] hover:border-[#124B43]"
                   }`}
                 >
-                  {c.label}
+                  <div className="font-heading font-bold text-[15px]">{c.shortLabel}</div>
+                  <div className="text-[12px] text-[#53615D] mt-0.5">{c.label}</div>
                 </button>
               ))}
             </div>
+          </div>
+        )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">Brand *</span>
+        {step === 2 && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="font-heading text-[20px] font-bold text-[#172522]">
+                2. Product information
+              </h2>
+              <p className="text-[13px] text-[#53615D] mt-0.5">
+                Fields marked <span className="text-rose-600">*</span> are required.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">
+                  Brand <span className="text-rose-600">*</span>
+                </span>
                 <input
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
                   placeholder="Apple, Samsung, Sony, ASUS..."
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
+                  className="input-field"
                 />
               </label>
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">Model *</span>
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">
+                  Model <span className="text-rose-600">*</span>
+                </span>
                 <input
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   placeholder="e.g. iPhone 15 Pro, MacBook Air M2"
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
+                  className="input-field"
                 />
               </label>
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">Storage / Primary Spec *</span>
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">
+                  Storage / Primary Spec <span className="text-rose-600">*</span>
+                </span>
                 <input
                   value={storage}
                   onChange={(e) => setStorage(e.target.value)}
                   placeholder="256GB, 12GB GDDR6X, 24.2MP..."
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
+                  className="input-field"
                 />
               </label>
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">RAM / Extra Spec</span>
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">RAM / Variant</span>
                 <input
                   value={ram}
                   onChange={(e) => setRam(e.target.value)}
-                  placeholder="8GB, 16GB..."
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
+                  placeholder="8GB, 16GB (optional)"
+                  className="input-field"
                 />
               </label>
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">Purchase Year *</span>
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">
+                  Purchase Year <span className="text-rose-600">*</span>
+                </span>
                 <select
                   value={purchaseYear}
                   onChange={(e) => setPurchaseYear(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] bg-white"
+                  className="input-field"
                 >
                   {[2026, 2025, 2024, 2023, 2022, 2021, 2020].map((y) => (
                     <option key={y} value={y}>
@@ -421,84 +496,108 @@ export default function SellPage() {
                   ))}
                 </select>
               </label>
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">
-                  IMEI / Serial (masked publicly)
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">
+                  Last 4 of Serial / IMEI (optional)
                 </span>
                 <input
                   value={imeiMasked}
                   onChange={(e) => setImeiMasked(e.target.value)}
-                  placeholder="e.g. 3568••••492"
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] font-mono"
+                  placeholder="e.g. 4921 (always masked publicly)"
+                  className="input-field font-mono"
                 />
               </label>
-            </div>
-
-            {/* Category-Specific Mandatory Fields */}
-            <div className="rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] p-4 space-y-3">
-              <div className="text-xs font-bold text-[#00664F] uppercase tracking-wider">
-                Mandatory fields for {CATEGORIES.find((c) => c.id === category)?.label} (required before approval)
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                {specDefs.map((field) => (
-                  <label key={field.key} className="space-y-1 block">
-                    <span className="font-bold text-[#2C2C2D]">
-                      {field.label} <span className="text-rose-500">*</span>
-                    </span>
-                    {field.type === "select" ? (
-                      <select
-                        value={categorySpecs[field.key] || ""}
-                        onChange={(e) =>
-                          setCategorySpecs((prev) => ({
-                            ...prev,
-                            [field.key]: e.target.value,
-                          }))
-                        }
-                        className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] bg-white focus:outline-none focus:border-[#008F6F]"
-                      >
-                        <option value="">{field.placeholder}</option>
-                        {field.options?.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        type={field.type === "number" ? "number" : "text"}
-                        value={categorySpecs[field.key] || ""}
-                        onChange={(e) =>
-                          setCategorySpecs((prev) => ({
-                            ...prev,
-                            [field.key]: e.target.value,
-                          }))
-                        }
-                        placeholder={field.placeholder}
-                        className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] bg-white focus:outline-none focus:border-[#008F6F]"
-                      />
-                    )}
-                  </label>
-                ))}
-              </div>
             </div>
           </div>
         )}
 
-        {step === 2 && (
-          <div className="space-y-4 text-xs">
-            <h2 className="text-base font-bold text-[#141414]">
-              Condition Grading &amp; Bill Proof
-            </h2>
-            <div className="grid grid-cols-3 gap-2">
+        {step === 3 && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-heading text-[20px] font-bold text-[#172522]">
+                  3. Mandatory specifications
+                </h2>
+                <p className="text-[13px] text-[#53615D] mt-0.5">
+                  Required for {CATEGORY_LABEL_MAP[category]} (marked seller-provided).
+                </p>
+              </div>
+              <span
+                className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
+                  specValidation.ok
+                    ? "brand-pill"
+                    : "bg-amber-50 text-amber-900 border border-amber-200"
+                }`}
+              >
+                {completedSpecCount}/{specDefs.length} complete
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
+              {specDefs.map((field) => (
+                <label key={field.key} className="space-y-1.5 block">
+                  <span className="font-semibold text-[#172522]">
+                    {field.label} <span className="text-rose-600">*</span>
+                  </span>
+                  {field.type === "select" ? (
+                    <select
+                      value={categorySpecs[field.key] || ""}
+                      onChange={(e) =>
+                        setCategorySpecs((prev) => ({
+                          ...prev,
+                          [field.key]: e.target.value,
+                        }))
+                      }
+                      className="input-field"
+                    >
+                      <option value="">{field.placeholder}</option>
+                      {field.options?.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type={field.type === "number" ? "number" : "text"}
+                      value={categorySpecs[field.key] || ""}
+                      onChange={(e) =>
+                        setCategorySpecs((prev) => ({
+                          ...prev,
+                          [field.key]: e.target.value,
+                        }))
+                      }
+                      placeholder={field.placeholder}
+                      className="input-field"
+                    />
+                  )}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {step === 4 && (
+          <div className="space-y-4 text-[13px]">
+            <div>
+              <h2 className="font-heading text-[20px] font-bold text-[#172522]">
+                4. Condition &amp; repair history
+              </h2>
+              <p className="text-[13px] text-[#53615D] mt-0.5">
+                Be honest — accurate disclosures prevent wasted meetups.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
               {CONDITION_GRADES.map((g) => (
                 <button
                   type="button"
                   key={g}
                   onClick={() => setConditionGrade(g)}
-                  className={`py-2.5 rounded-md border font-bold transition ${
+                  className={`py-2.5 rounded-[10px] border font-semibold transition ${
                     conditionGrade === g
-                      ? "border-[#008F6F] bg-[#EAF8F4] text-[#00664F]"
-                      : "border-[#D7D9DB] text-[#57585A]"
+                      ? "border-[#124B43] bg-[#E9F1EE] text-[#124B43]"
+                      : "border-[#CFD6CC] text-[#4B5C57] hover:border-[#124B43]"
                   }`}
                 >
                   {g}
@@ -506,13 +605,13 @@ export default function SellPage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">Screen Condition</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">Screen Condition</span>
                 <select
                   value={screenCondition}
                   onChange={(e) => setScreenCondition(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] bg-white"
+                  className="input-field"
                 >
                   <option>Flawless</option>
                   <option>Minor micro-scratches</option>
@@ -521,12 +620,12 @@ export default function SellPage() {
                   <option>N/A (No screen)</option>
                 </select>
               </label>
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">Body / Frame</span>
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">Body / Frame</span>
                 <select
                   value={bodyCondition}
                   onChange={(e) => setBodyCondition(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] bg-white"
+                  className="input-field"
                 >
                   <option>Zero dents or scratches</option>
                   <option>Light signs of use</option>
@@ -537,12 +636,10 @@ export default function SellPage() {
             </div>
 
             {hasBatteryField && (
-              <div className="p-4 rounded-lg bg-[#F5F6F8] space-y-2">
-                <div className="flex justify-between font-bold text-[#2C2C2D]">
-                  <span>Battery Health % *</span>
-                  <span className="text-[#008F6F] tabular-nums">
-                    {batteryHealth}%
-                  </span>
+              <div className="p-4 rounded-[12px] bg-[#F7F8F4] border border-[#E3E7DF] space-y-2">
+                <div className="flex justify-between font-semibold text-[#172522]">
+                  <span>Battery Health % (seller-reported)</span>
+                  <span className="text-[#124B43] tabular-nums">{batteryHealth}%</span>
                 </div>
                 <input
                   type="range"
@@ -555,30 +652,22 @@ export default function SellPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <label className="flex items-center gap-2 p-3 rounded-lg border border-[#E5E7EB] cursor-pointer font-semibold">
-                <input
-                  type="checkbox"
-                  checked={billAvailable}
-                  onChange={(e) => setBillAvailable(e.target.checked)}
-                />
-                Original Bill
-              </label>
-              <label className="flex items-center gap-2 p-3 rounded-lg border border-[#E5E7EB] cursor-pointer font-semibold">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="flex items-center gap-2.5 p-3 rounded-[10px] border border-[#E3E7DF] cursor-pointer font-medium">
                 <input
                   type="checkbox"
                   checked={boxAvailable}
                   onChange={(e) => setBoxAvailable(e.target.checked)}
                 />
-                Original Box
+                Original box included
               </label>
-              <label className="flex items-center gap-2 p-3 rounded-lg border border-[#E5E7EB] cursor-pointer font-semibold">
+              <label className="flex items-center gap-2.5 p-3 rounded-[10px] border border-[#E3E7DF] cursor-pointer font-medium">
                 <input
                   type="checkbox"
                   checked={warrantyActive}
                   onChange={(e) => setWarrantyActive(e.target.checked)}
                 />
-                Under Warranty
+                Under brand warranty
               </label>
             </div>
 
@@ -587,12 +676,12 @@ export default function SellPage() {
                 value={warrantyNote}
                 onChange={(e) => setWarrantyNote(e.target.value)}
                 placeholder="e.g. Under Warranty (6 mo left)"
-                className="w-full px-3 py-2 rounded-md border border-[#D7D9DB]"
+                className="input-field"
               />
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="flex items-center gap-2 p-3 rounded-lg border border-[#E5E7EB] cursor-pointer">
+              <label className="flex items-center gap-2.5 p-3 rounded-[10px] border border-[#E3E7DF] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={portsOk}
@@ -600,7 +689,7 @@ export default function SellPage() {
                 />
                 <span>All ports, sensors &amp; buttons tested OK</span>
               </label>
-              <label className="flex items-center gap-2 p-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 cursor-pointer font-semibold">
+              <label className="flex items-center gap-2.5 p-3 rounded-[10px] border border-amber-300 bg-amber-50 text-amber-900 cursor-pointer font-medium">
                 <input
                   type="checkbox"
                   checked={previousRepairs}
@@ -614,27 +703,98 @@ export default function SellPage() {
               <input
                 value={defectsNote}
                 onChange={(e) => setDefectsNote(e.target.value)}
-                placeholder="Honest note (e.g. authorized battery replaced in 2025)"
-                className="w-full px-3 py-2.5 rounded-md border border-amber-300 bg-amber-50/40"
+                placeholder="e.g. authorized battery replaced in 2025"
+                className="input-field border-amber-300 bg-amber-50/40"
               />
             )}
+          </div>
+        )}
 
-            <label className="flex items-center justify-between gap-3 p-3.5 rounded-lg border border-dashed border-[#008F6F]/50 bg-[#EAF8F4]/60 cursor-pointer hover:bg-[#EAF8F4] transition">
-              <div className="flex items-center gap-2.5">
-                <FileText className="w-5 h-5 text-[#008F6F]" />
-                <div>
-                  <div className="font-bold text-[#00664F]">
-                    {billUrl
-                      ? "✓ Invoice uploaded!"
-                      : "Attach Redacted Invoice Image (Optional)"}
+        {step === 5 && (
+          <div className="space-y-5 text-[13px]">
+            <div>
+              <h2 className="font-heading text-[20px] font-bold text-[#172522]">
+                5. Images &amp; supporting documents
+              </h2>
+              <p className="text-[13px] text-[#53615D] mt-0.5">
+                Clear photos help serious buyers verify condition before meeting.
+              </p>
+            </div>
+
+            <label className="w-full h-36 rounded-[12px] border-2 border-dashed border-[#CFD6CC] hover:border-[#124B43] bg-[#F7F8F4] flex flex-col items-center justify-center gap-1.5 cursor-pointer transition text-center px-4">
+              <Upload className="w-6 h-6 text-[#124B43]" />
+              <div className="font-semibold text-[#172522]">
+                {uploading === "photo"
+                  ? "Uploading photo..."
+                  : "Upload product photos (JPG / PNG / WebP)"}
+              </div>
+              <div className="text-[#53615D] text-xs">
+                Front ON · Back &amp; edges · Battery % screenshot ({photos.length}/6, max 5 MB each)
+              </div>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) uploadFile(f, "photo");
+                }}
+              />
+            </label>
+
+            {photos.length > 0 && (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+                {photos.map((url, idx) => (
+                  <div
+                    key={url + idx}
+                    className="relative aspect-square rounded-[10px] overflow-hidden border border-[#E3E7DF]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={`Uploaded product photo ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Remove photo ${idx + 1}`}
+                      onClick={() =>
+                        setPhotos((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="absolute top-1 right-1 p-1 rounded-full bg-[#172522]/80 text-white hover:bg-rose-600"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
                   </div>
-                  <div className="text-[#57585A]">
-                    JPG/PNG/WebP up to 5MB — blur your address first
+                ))}
+              </div>
+            )}
+
+            <label className="flex items-center gap-2.5 p-3 rounded-[10px] border border-[#E3E7DF] cursor-pointer font-medium">
+              <input
+                type="checkbox"
+                checked={billAvailable}
+                onChange={(e) => setBillAvailable(e.target.checked)}
+              />
+              Original purchase invoice available to show at meetup
+            </label>
+
+            <label className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-[12px] border border-dashed border-[#124B43]/40 bg-[#E9F1EE]/60 cursor-pointer hover:bg-[#E9F1EE] transition">
+              <div className="flex items-start gap-2.5">
+                <FileText className="w-5 h-5 text-[#124B43] shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold text-[#124B43]">
+                    {billUrl
+                      ? "✓ Redacted invoice stored privately"
+                      : "Upload Redacted Invoice (Optional)"}
+                  </div>
+                  <div className="text-[12px] text-[#4B5C57]">
+                    Blur your address, phone &amp; payment details first. Stored in a private vault — never shown publicly.
                   </div>
                 </div>
               </div>
-              <span className="brand-btn px-3 py-1.5 rounded text-xs font-bold shrink-0">
-                {uploading ? "Uploading..." : "Upload Bill"}
+              <span className="brand-btn px-3.5 py-2 rounded-[8px] text-xs shrink-0 text-center">
+                {uploading === "bill" ? "Uploading..." : "Attach Bill"}
               </span>
               <input
                 type="file"
@@ -649,76 +809,85 @@ export default function SellPage() {
           </div>
         )}
 
-        {step === 3 && (
+        {step === 6 && (
           <div className="space-y-4">
-            <h2 className="text-base font-bold text-[#141414]">
-              Realistic Pricing Suggestion
-            </h2>
+            <div>
+              <h2 className="font-heading text-[20px] font-bold text-[#172522]">
+                6. Set your asking price
+              </h2>
+              <p className="text-[13px] text-[#53615D] mt-0.5">
+                Transparent estimates help you price competitively.
+              </p>
+            </div>
 
             {priceHint && (
-              <div className="rounded-xl bg-[#EAF8F4] border border-[#008F6F]/25 p-5 space-y-3">
+              <div className="rounded-[12px] bg-[#E9F1EE] border border-[#124B43]/15 p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <div className="text-sm font-bold text-[#00664F] flex items-center gap-1.5">
+                    <div className="text-[13px] font-semibold text-[#124B43] flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4" />
-                      Suggested Delhi NCR Price Range
+                      Estimated Price Range (Guide Only)
                     </div>
-                    <div className="text-xs text-[#2C2C2D] mt-0.5">
+                    <div className="text-[12px] text-[#4B5C57] mt-0.5">
                       {priceHint.matchedModel
-                        ? `Matched model benchmark: ${priceHint.matchedModel}`
-                        : "Category depreciation estimate"}
+                        ? `Based on curated benchmark: ${priceHint.matchedModel}`
+                        : "Based on category depreciation estimate"}
                       {priceHint.source === "MARKET_COMPS"
-                        ? " + live NCR comparable listings"
-                        : ""}
+                        ? " + active local listings"
+                        : " (limited market data)"}
                     </div>
                   </div>
-                  <div className="text-xl font-extrabold text-[#00664F] tabular-nums">
+                  <div className="price-text text-xl font-extrabold text-[#124B43] tabular-nums">
                     {formatINR(priceHint.low)} – {formatINR(priceHint.high)}
                   </div>
                 </div>
 
-                {/* Transparent adjustment breakdown */}
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  {priceHint.breakdown.map((b) => (
-                    <span
-                      key={b.label}
-                      className={`px-2 py-0.5 rounded font-semibold ${
-                        b.deltaPct >= 0
-                          ? "bg-white text-[#00664F]"
-                          : "bg-amber-50 text-amber-800"
-                      }`}
-                    >
-                      {b.label}: {b.deltaPct >= 0 ? "+" : ""}
-                      {b.deltaPct}%
-                    </span>
-                  ))}
-                </div>
+                {priceHint.breakdown.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 text-[12px]">
+                    {priceHint.breakdown.map((b) => (
+                      <span
+                        key={b.label}
+                        className={`px-2 py-0.5 rounded-full font-medium ${
+                          b.deltaPct >= 0
+                            ? "bg-white text-[#124B43]"
+                            : "bg-amber-50 text-amber-900"
+                        }`}
+                      >
+                        {b.label}: {b.deltaPct >= 0 ? "+" : ""}
+                        {b.deltaPct}%
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 <button
                   type="button"
                   onClick={() => setPriceInr(priceHint.mid)}
-                  className="brand-btn px-4 py-1.5 rounded-md text-xs font-bold"
+                  className="brand-btn px-3.5 py-1.5 rounded-[8px] text-[12px]"
                 >
-                  Use Suggested Fair Price ({formatINR(priceHint.mid)})
+                  Use midpoint ({formatINR(priceHint.mid)})
                 </button>
               </div>
             )}
 
-            <label className="space-y-1.5 block text-xs">
-              <span className="font-bold text-[#2C2C2D]">Your Asking Price (₹)</span>
+            <label className="space-y-1.5 block text-[13px]">
+              <span className="font-semibold text-[#172522]">
+                Your Asking Price (₹) <span className="text-rose-600">*</span>
+              </span>
               <input
                 type="number"
+                min={500}
                 value={priceInr}
                 onChange={(e) => setPriceInr(Number(e.target.value))}
-                className="w-full px-4 py-3 rounded-md border border-[#D7D9DB] text-2xl font-extrabold tabular-nums focus:outline-none focus:border-[#008F6F]"
+                className="input-field price-text text-2xl font-extrabold tabular-nums py-3"
               />
             </label>
 
             {priceHint?.verdict && priceHint.verdictMessage && (
               <div
-                className={`p-3 rounded-lg border text-xs flex items-start gap-2 ${
+                className={`p-3 rounded-[10px] border text-[13px] flex items-start gap-2 ${
                   priceHint.verdict === "FAIR"
-                    ? "bg-[#EAF8F4] border-[#008F6F]/25 text-[#00664F]"
+                    ? "bg-[#E9F1EE] border-[#124B43]/20 text-[#124B43]"
                     : priceHint.verdict === "SUSPICIOUSLY_LOW"
                       ? "bg-rose-50 border-rose-200 text-rose-800"
                       : "bg-amber-50 border-amber-200 text-amber-900"
@@ -729,83 +898,71 @@ export default function SellPage() {
                 ) : (
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 )}
-                <span>
-                  <strong>{priceHint.verdict.replace("_", " ")}:</strong>{" "}
-                  {priceHint.verdictMessage}
-                </span>
+                <span>{priceHint.verdictMessage}</span>
               </div>
             )}
 
-            <label className="flex items-center gap-2 p-3 rounded-lg border border-[#E5E7EB] text-xs cursor-pointer font-semibold">
+            <label className="flex items-center gap-2.5 p-3 rounded-[10px] border border-[#E3E7DF] text-[13px] cursor-pointer font-medium">
               <input
                 type="checkbox"
                 checked={negotiable}
                 onChange={(e) => setNegotiable(e.target.checked)}
               />
-              <span>Open to structured buyer offers (Negotiable)</span>
+              Open to structured offers from verified buyers
             </label>
           </div>
         )}
 
-        {step === 4 && (
-          <div className="space-y-5 text-xs">
-            <h2 className="text-base font-bold text-[#141414]">
-              Photos, Safe Meetup &amp; End-User Declaration
-            </h2>
-
-            <div className="space-y-2.5">
-              <label className="w-full h-36 rounded-xl border-2 border-dashed border-[#D7D9DB] hover:border-[#008F6F] bg-[#FAFAFB] flex flex-col items-center justify-center gap-2 cursor-pointer transition">
-                <Upload className="w-6 h-6 text-[#008F6F]" />
-                <div className="font-bold text-[#141414]">
-                  {uploading
-                    ? "Uploading photo..."
-                    : "Click to upload gadget photos (JPG / PNG / WebP)"}
-                </div>
-                <div className="text-[#73767C]">
-                  Front ON · Back &amp; edges · Battery % screenshot ({photos.length}/6)
-                </div>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) uploadFile(f, "photo");
-                  }}
-                />
-              </label>
-
-              {photos.length > 0 && (
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {photos.map((url, idx) => (
-                    <div
-                      key={url + idx}
-                      className="relative aspect-square rounded-lg overflow-hidden border border-[#E5E7EB]"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={url}
-                        alt={`Upload ${idx + 1}`}
-                        className="w-full h-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPhotos((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="absolute top-1 right-1 p-1 rounded-full bg-black/70 text-white"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+        {step === 7 && (
+          <div className="space-y-5 text-[13px]">
+            <div>
+              <h2 className="font-heading text-[20px] font-bold text-[#172522]">
+                7. Preview &amp; submission
+              </h2>
+              <p className="text-[13px] text-[#53615D] mt-0.5">
+                Confirm your meetup location, description, and summary before posting.
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">NCR City / Zone</span>
+            {/* Summary Preview Card */}
+            <div className="rounded-[12px] bg-[#F7F8F4] border border-[#E3E7DF] p-4 flex flex-col sm:flex-row gap-4">
+              <div className="w-full sm:w-28 h-28 rounded-[10px] bg-[#EFF2EB] overflow-hidden shrink-0 flex items-center justify-center">
+                {photos[0] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={photos[0]}
+                    alt="Listing preview"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Camera className="w-6 h-6 text-[#667570]" />
+                )}
+              </div>
+              <div className="space-y-1 min-w-0 flex-1">
+                <div className="font-heading text-[17px] font-bold text-[#172522] truncate">
+                  {computedTitle || "Your Gadget Title"}
+                </div>
+                <div className="price-text text-[20px] font-extrabold text-[#124B43] tabular-nums">
+                  {formatINR(priceInr || 0)}
+                </div>
+                <div className="text-[#4B5C57]">
+                  {conditionGrade} · {purchaseYear} ·{" "}
+                  {billAvailable ? "Invoice declared" : "No bill"} ·{" "}
+                  {boxAvailable ? "Box included" : "No box"}
+                </div>
+                <div className="text-[12px] text-[#53615D] flex flex-wrap gap-x-3 gap-y-0.5 pt-1">
+                  {Object.entries(categorySpecs).map(([k, v]) => (
+                    <span key={k}>
+                      <strong>{getSpecLabel(category, k)}:</strong> {v}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">NCR City</span>
                 <select
                   value={city}
                   onChange={(e) => {
@@ -813,7 +970,7 @@ export default function SellPage() {
                     setCity(nextCity);
                     setMeetupZone(MEETUP_ZONES[nextCity]?.[0] || "");
                   }}
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] bg-white"
+                  className="input-field"
                 >
                   {NCR_CITIES.map((c) => (
                     <option key={c} value={c}>
@@ -822,24 +979,26 @@ export default function SellPage() {
                   ))}
                 </select>
               </label>
-              <label className="space-y-1 block">
-                <span className="font-bold text-[#2C2C2D]">Locality / Sector *</span>
+              <label className="space-y-1.5 block">
+                <span className="font-semibold text-[#172522]">
+                  Approximate Locality / Sector <span className="text-rose-600">*</span>
+                </span>
                 <input
                   value={locality}
                   onChange={(e) => setLocality(e.target.value)}
                   placeholder="e.g. DLF Phase 3, Sector 62, GK-2"
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB]"
+                  className="input-field"
                 />
               </label>
-              <label className="space-y-1 block sm:col-span-2">
-                <span className="font-bold text-[#2C2C2D] flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-[#008F6F]" />
-                  Recommended Public Meetup Spot (Metro / Mall)
+              <label className="space-y-1.5 block sm:col-span-2">
+                <span className="font-semibold text-[#172522] flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-[#124B43]" />
+                  Preferred Public Meetup Zone
                 </span>
                 <select
                   value={meetupZone}
                   onChange={(e) => setMeetupZone(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB] bg-white"
+                  className="input-field"
                 >
                   {(MEETUP_ZONES[city] || []).map((z) => (
                     <option key={z} value={z}>
@@ -848,22 +1007,25 @@ export default function SellPage() {
                   ))}
                 </select>
               </label>
-              <label className="space-y-1 block sm:col-span-2">
-                <span className="font-bold text-[#2C2C2D]">
-                  Description (no phone numbers, links, or dealer terms) *
+              <label className="space-y-1.5 block sm:col-span-2">
+                <span className="font-semibold text-[#172522]">
+                  Description (no phone numbers, links, or dealer terms){" "}
+                  <span className="text-rose-600">*</span>
                 </span>
                 <textarea
                   rows={3}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Share honest usage history, included accessories & reason for selling..."
-                  className="w-full px-3 py-2.5 rounded-md border border-[#D7D9DB]"
+                  className="input-field"
                 />
+                <span className="text-[12px] text-[#667570]">
+                  {description.trim().length}/15 minimum characters
+                </span>
               </label>
             </div>
 
-            {/* Mandatory End-User Declaration */}
-            <label className="flex items-start gap-2.5 p-4 rounded-xl border border-[#008F6F]/40 bg-[#EAF8F4]/70 cursor-pointer text-[#00664F]">
+            <label className="flex items-start gap-2.5 p-4 rounded-[12px] border border-[#124B43]/30 bg-[#E9F1EE]/70 cursor-pointer text-[#172522]">
               <input
                 type="checkbox"
                 checked={endUserDeclared}
@@ -871,29 +1033,22 @@ export default function SellPage() {
                 className="mt-0.5"
               />
               <span>
-                <strong>End-User Declaration (Mandatory):</strong> I confirm I am an
-                individual owner selling my personal device —{" "}
-                <strong>not a dealer, shop, reseller, or broker</strong>. I understand
-                spam or commercial listings are blocked automatically.
+                <strong>End-User Declaration:</strong> I confirm I am an individual
+                owner selling my personal device — not a dealer, shop, reseller, or
+                broker.
               </span>
             </label>
-
-            {photos.length === 0 && (
-              <div className="p-3 rounded-lg bg-[#F5F6F8] text-[#57585A] flex items-center gap-2">
-                <Camera className="w-4 h-4 shrink-0" />
-                <span>Real photos help genuine buyers decide faster.</span>
-              </div>
-            )}
           </div>
         )}
 
         {error && (
-          <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+          <div className="p-3 rounded-[10px] bg-rose-50 border border-rose-200 text-[13px] font-medium text-rose-800">
             {error}
           </div>
         )}
 
-        <div className="pt-4 border-t border-[#F0F1F1] flex items-center justify-between">
+        {/* Navigation Footer */}
+        <div className="pt-4 border-t border-[#EFF2EB] flex items-center justify-between gap-3">
           <button
             type="button"
             disabled={step === 1}
@@ -901,39 +1056,28 @@ export default function SellPage() {
               setError("");
               setStep((s) => Math.max(1, s - 1));
             }}
-            className="px-4 py-2 rounded-md border border-[#D7D9DB] text-xs font-semibold text-[#57585A] disabled:opacity-40"
+            className="px-4 py-2.5 rounded-[10px] border border-[#CFD6CC] text-[13px] font-semibold text-[#4B5C57] hover:bg-[#F7F8F4] disabled:opacity-40"
           >
             ← Back
           </button>
 
-          {step === 1 ? (
+          {step < STEPS.length ? (
             <button
               type="button"
-              onClick={handleNextFromStep1}
-              className="brand-btn px-5 py-2.5 rounded-md text-xs font-bold"
+              onClick={goNext}
+              className="brand-btn px-6 py-2.5 rounded-[10px] text-[14px]"
             >
-              Next: Condition →
-            </button>
-          ) : step < 4 ? (
-            <button
-              type="button"
-              onClick={() => {
-                setError("");
-                setStep((s) => Math.min(4, s + 1));
-              }}
-              className="brand-btn px-5 py-2.5 rounded-md text-xs font-bold"
-            >
-              Next step →
+              Continue to {STEPS[step]} →
             </button>
           ) : (
             <button
               type="button"
-              disabled={submitting || uploading}
+              disabled={submitting || uploading !== null}
               onClick={handlePublish}
-              className="brand-btn px-6 py-2.5 rounded-md text-xs font-bold flex items-center gap-1.5"
+              className="brand-btn px-6 py-2.5 rounded-[10px] text-[14px] flex items-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" />
-              {submitting ? "Running Trust Checks..." : "Submit for Approval"}
+              {submitting ? "Submitting..." : "Publish Listing"}
             </button>
           )}
         </div>

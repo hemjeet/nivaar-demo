@@ -67,6 +67,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [regPassword, setRegPassword] = useState("");
   const [regCity, setRegCity] = useState<(typeof NCR_CITIES)[number]>("Delhi");
   const [regEndUser, setRegEndUser] = useState(false);
+  const [regAgeConfirmed, setRegAgeConfirmed] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -167,6 +168,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           password: regPassword,
           city: regCity,
           endUserOnly: regEndUser,
+          ageConfirmed: regAgeConfirmed,
         }),
       });
       const data = await res.json();
@@ -384,7 +386,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     </label>
                   </div>
 
-                  <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#EAF8F4] text-[#00664F] cursor-pointer">
+                  <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#E9F1EE] text-[#124B43] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={regEndUser}
@@ -394,6 +396,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     <span>
                       I confirm I am an <strong>individual end-user</strong>, not a
                       dealer, shop, or broker.
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2 p-2.5 rounded-lg border border-[#E3E7DF] bg-[#F7F8F4] text-[#172522] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={regAgeConfirmed}
+                      onChange={(e) => setRegAgeConfirmed(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      I confirm I am <strong>18 years or older</strong> and will meet
+                      only at safe public exchange zones.
                     </span>
                   </label>
 
