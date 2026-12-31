@@ -71,6 +71,94 @@ export const MEETUP_ZONES: Record<string, string[]> = {
 
 export const CONDITION_GRADES = ["Like New", "Good", "Fair"] as const;
 
+const CATEGORY_SEARCH_SYNONYMS: Record<string, string[]> = {
+  phones: [
+    "phone",
+    "phones",
+    "mobile",
+    "mobiles",
+    "smartphone",
+    "smartphones",
+    "tablet",
+    "tablets",
+  ],
+  laptops: [
+    "laptop",
+    "laptops",
+    "notebook",
+    "ultrabook",
+    "chromebook",
+    "computer",
+  ],
+  pc: [
+    "pc",
+    "gpu",
+    "graphics",
+    "monitor",
+    "monitors",
+    "peripheral",
+    "peripherals",
+    "keyboard",
+    "mouse",
+    "desktop",
+    "component",
+    "components",
+  ],
+  audio: [
+    "audio",
+    "headphone",
+    "headphones",
+    "earphone",
+    "earphones",
+    "earbud",
+    "earbuds",
+    "speaker",
+    "smartwatch",
+    "watch",
+    "wearable",
+    "wearables",
+  ],
+  cameras: [
+    "camera",
+    "cameras",
+    "lens",
+    "lenses",
+    "dslr",
+    "mirrorless",
+  ],
+  gaming: [
+    "gaming",
+    "game",
+    "games",
+    "console",
+    "consoles",
+    "handheld",
+    "controller",
+  ],
+};
+
+/**
+ * Matches everyday search words (e.g. "laptop", "mobile", "headphones", "gpu")
+ * to Nivaar category IDs so category searches never return empty results.
+ */
+export function matchCategoryIdsForQuery(query: string): string[] {
+  const lower = query.trim().toLowerCase();
+  if (!lower) return [];
+  const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+  const matches: string[] = [];
+  for (const [catId, words] of Object.entries(CATEGORY_SEARCH_SYNONYMS)) {
+    const hit =
+      tokens.some((t) => t === catId || words.includes(t)) ||
+      (tokens.length === 1 &&
+        tokens[0].length >= 4 &&
+        (catId.startsWith(tokens[0]) ||
+          words.some((w) => w.startsWith(tokens[0]))));
+    if (hit) matches.push(catId);
+  }
+  return matches;
+}
+
 export const QUICK_CHAT_MESSAGES = [
   "Is the original bill available?",
   "Can we meet at the nearest Metro station?",

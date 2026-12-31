@@ -10,6 +10,7 @@ import {
   MAX_POSTS_PER_24H,
   scanListingForSpamAndDealer,
 } from "@/lib/moderation";
+import { matchCategoryIdsForQuery } from "@/lib/constants";
 import { publicUserSelect, serializeListing } from "@/lib/serializers";
 
 export async function GET(req: NextRequest) {
@@ -73,14 +74,19 @@ export async function GET(req: NextRequest) {
   }
 
   if (q) {
+    const matchedCategories = matchCategoryIdsForQuery(q);
     where.OR = [
       { title: { contains: q, mode: "insensitive" } },
       { brand: { contains: q, mode: "insensitive" } },
       { model: { contains: q, mode: "insensitive" } },
+      { description: { contains: q, mode: "insensitive" } },
       { locality: { contains: q, mode: "insensitive" } },
       { meetupZone: { contains: q, mode: "insensitive" } },
       { city: { contains: q, mode: "insensitive" } },
       { storage: { contains: q, mode: "insensitive" } },
+      ...(matchedCategories.length > 0
+        ? [{ category: { in: matchedCategories } }]
+        : []),
     ];
   }
 
