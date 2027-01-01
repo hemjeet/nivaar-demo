@@ -464,31 +464,51 @@ export default function SellPage() {
     priceInr,
   ]);
 
-  const uploadFile = async (file: File, target: "photo" | "bill") => {
+  const uploadFiles = async (files: File[], target: "photo" | "bill") => {
     if (!user) {
       openAuthModal("login");
       showToast("Log in to upload files");
       return;
     }
+    if (files.length === 0) return;
+
+    const batch =
+      target === "bill" ? files.slice(0, 1) : files.slice(0, Math.max(0, 6 - photos.length));
+    if (target === "photo" && batch.length === 0) {
+      showToast("Maximum 6 photos allowed");
+      return;
+    }
+
     setUploading(target);
     setError("");
+    let uploadedCount = 0;
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("purpose", target);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Upload failed. Check file type (JPG/PNG/WebP) and size (max 5 MB).");
-        return;
+      for (const file of batch) {
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("purpose", target);
+        const res = await fetch("/api/upload", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(
+            data.error ||
+              "Upload failed. Check file type (JPG/PNG/WebP) and size (max 5 MB)."
+          );
+          break;
+        }
+        if (target === "bill") {
+          setBillUrl(data.url);
+          setBillAvailable(true);
+          showToast("Redacted invoice attached privately");
+        } else {
+          setPhotos((prev) => [...prev, data.url].slice(0, 6));
+          uploadedCount += 1;
+        }
       }
-      if (target === "bill") {
-        setBillUrl(data.url);
-        setBillAvailable(true);
-        showToast("Redacted invoice attached privately");
-      } else {
-        setPhotos((prev) => [...prev, data.url].slice(0, 6));
-        showToast("Photo uploaded");
+      if (target === "photo" && uploadedCount > 0) {
+        showToast(
+          uploadedCount === 1 ? "Photo uploaded" : `${uploadedCount} photos uploaded`
+        );
       }
     } catch {
       setError("Network error while uploading file. Please retry.");
@@ -526,6 +546,11 @@ export default function SellPage() {
       }
       if (previousRepairs && !defectsNote.trim()) {
         return "Please briefly describe the disclosed repair or replaced part.";
+      }
+    }
+    if (n === 5) {
+      if (photos.length < 2) {
+        return `Please upload at least 2 product photos (${photos.length}/2 added).`;
       }
     }
     if (n === 6) {
@@ -575,7 +600,7 @@ export default function SellPage() {
       router.push("/verify");
       return;
     }
-    for (const s of [2, 3, 4, 6]) {
+    for (const s of [2, 3, 4, 5, 6]) {
       const err = validateStep(s);
       if (err) {
         setStep(s);
@@ -1319,32 +1344,61 @@ export default function SellPage() {
 
         {step === 5 && (
           <div className="space-y-5 text-[13px]">
-            <div>
-              <h2 className="font-heading text-[20px] font-bold text-[#172522]">
-                5. Images &amp; supporting documents
-              </h2>
-              <p className="text-[13px] text-[#53615D] mt-0.5">
-                Clear photos help serious buyers verify condition before meeting.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-heading text-[20px] font-bold text-[#172522]">
+                  5. Images &amp; supporting documents
+                </h2>
+                <p className="text-[13px] text-[#53615D] mt-0.5">
+                  Upload at least <strong>2 clear photos</strong> of your actual product so buyers can verify condition before meeting.
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums ${
+                  photos.length >= 2
+                    ? "bg-[#E9F1EE] text-[#124B43]"
+                    : "bg-amber-50 text-amber-800 border border-amber-200"
+                }`}
+              >
+                {photos.length >= 2 ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {photos.length}/6 photos
+                  </>
+                ) : (
+                  <>Required: {photos.length}/2 min</>
+                )}
+              </span>
             </div>
 
-            <label className="w-full h-36 rounded-[12px] border-2 border-dashed border-[#CFD6CC] hover:border-[#124B43] bg-[#F7F8F4] flex flex-col items-center justify-center gap-1.5 cursor-pointer transition text-center px-4">
+            <label
+              className={`w-full h-36 rounded-[12px] border-2 border-dashed flex flex-col items-center justify-center gap-1.5 cursor-pointer transition text-center px-4 ${
+                photos.length >= 6
+                  ? "border-[#E3E7DF] bg-[#F7F8F4]/60 opacity-60 cursor-not-allowed"
+                  : "border-[#CFD6CC] hover:border-[#124B43] bg-[#F7F8F4]"
+              }`}
+            >
               <Upload className="w-6 h-6 text-[#124B43]" />
               <div className="font-semibold text-[#172522]">
                 {uploading === "photo"
                   ? "Uploading photo..."
-                  : "Upload product photos (JPG / PNG / WebP)"}
+                  : photos.length >= 6
+                    ? "Maximum 6 photos uploaded"
+                    : "Upload product photos (JPG / PNG / WebP) *"}
               </div>
               <div className="text-[#53615D] text-xs">
-                {meta.photoHint} ({photos.length}/6, max 5 MB each)
+                {meta.photoHint} · Minimum 2 required ({photos.length}/6, max 5 MB each)
               </div>
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
+                multiple
+                disabled={photos.length >= 6 || uploading !== null}
                 className="hidden"
                 onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) uploadFile(f, "photo");
+                  const files = Array.from(e.target.files || []);
+                  e.target.value = "";
+                  if (files.length > 0) uploadFiles(files, "photo");
                 }}
               />
             </label>
@@ -1409,7 +1463,8 @@ export default function SellPage() {
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) uploadFile(f, "bill");
+                  e.target.value = "";
+                  if (f) uploadFiles([f], "bill");
                 }}
               />
             </label>

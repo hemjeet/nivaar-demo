@@ -81,7 +81,14 @@ export const createListingSchema = z.object({
   city: cityField,
   locality: z.string().trim().min(2, "Locality/sector is required").max(80),
   meetupZone: z.string().trim().max(120).optional().default(""),
-  photos: z.array(safeMediaUrl).max(6).default([]),
+  photos: z
+    .array(safeMediaUrl)
+    .min(2, "Please upload at least 2 product photos")
+    .max(6, "You can upload up to 6 product photos")
+    .refine(
+      (arr) => new Set(arr).size >= 2,
+      "Please upload at least 2 distinct product photos"
+    ),
 });
 
 export const updateListingSchema = z.object({
