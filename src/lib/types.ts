@@ -29,10 +29,16 @@ export interface ListingDTO {
   title: string;
   description: string;
   category: string;
+  deviceType?: string;
   brand: string;
   model: string;
   storage: string;
   ram: string;
+  color?: string;
+  catalogBrandId?: string | null;
+  catalogModelId?: string | null;
+  catalogVariantId?: string | null;
+  customEntry?: boolean;
   purchaseYear: number;
   categorySpecs: Record<string, string>;
   priceInr: number;

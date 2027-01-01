@@ -264,11 +264,17 @@ export function ListingDetailClient({
           : null;
 
   const coreRows = [
+    ...(listing.deviceType
+      ? [{ label: "Device Type", value: listing.deviceType }]
+      : []),
     { label: "Brand", value: listing.brand },
     { label: "Model", value: listing.model },
     { label: meta.primaryLabel, value: listing.storage },
     ...(listing.ram
-      ? [{ label: meta.variantLabel.replace(/\s*\(.*\)$/, ""), value: listing.ram }]
+      ? [{ label: "RAM", value: listing.ram }]
+      : []),
+    ...(listing.color
+      ? [{ label: "Color / Finish", value: listing.color }]
       : []),
     ...specEntries.map(([k, v]) => ({
       label: getSpecLabel(listing.category, k),

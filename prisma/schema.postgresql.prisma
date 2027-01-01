@@ -57,10 +57,16 @@ model Listing {
   title            String
   description      String
   category         String
+  deviceType       String         @default("")
   brand            String
   model            String
   storage          String
   ram              String         @default("")
+  color            String         @default("")
+  catalogBrandId   String?
+  catalogModelId   String?
+  catalogVariantId String?
+  customEntry      Boolean        @default(false)
   purchaseYear     Int
   categorySpecs    String         @default("{}")
 
@@ -195,4 +201,115 @@ model EmailOtp {
   createdAt  DateTime  @default(now())
 
   @@index([email, createdAt])
+}
+
+model CatalogCategory {
+  id          String              @id
+  slug        String              @unique
+  label       String
+  shortLabel  String
+  description String              @default("")
+  sortOrder   Int                 @default(0)
+  isActive    Boolean             @default(true)
+  deviceTypes CatalogDeviceType[]
+}
+
+model CatalogDeviceType {
+  id          String                 @id @default(cuid())
+  categoryId  String
+  category    CatalogCategory        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  slug        String
+  label       String
+  specKey     String                 @default("")
+  hasScreen   Boolean                @default(false)
+  hasBattery  Boolean                @default(false)
+  sortOrder   Int                    @default(0)
+  isActive    Boolean                @default(true)
+  brandLinks  CatalogBrandCategory[]
+  models      CatalogModel[]
+
+  @@unique([categoryId, slug])
+  @@index([categoryId])
+}
+
+model CatalogBrand {
+  id             String                 @id @default(cuid())
+  name           String
+  normalizedName String                 @unique
+  status         String                 @default("APPROVED") // APPROVED | PENDING | REJECTED
+  isRegional     Boolean                @default(false)
+  isActive       Boolean                @default(true)
+  createdAt      DateTime               @default(now())
+  categoryLinks  CatalogBrandCategory[]
+  models         CatalogModel[]
+
+  @@index([status])
+}
+
+model CatalogBrandCategory {
+  brandId      String
+  deviceTypeId String
+  brand        CatalogBrand      @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  deviceType   CatalogDeviceType @relation(fields: [deviceTypeId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, deviceTypeId])
+  @@index([deviceTypeId])
+}
+
+model CatalogModel {
+  id               String            @id @default(cuid())
+  deviceTypeId     String
+  deviceType       CatalogDeviceType @relation(fields: [deviceTypeId], references: [id], onDelete: Cascade)
+  brandId          String
+  brand            CatalogBrand      @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  name             String
+  normalizedName   String
+  status           String            @default("APPROVED") // APPROVED | PENDING | REJECTED
+  defaultSpecsJson String            @default("{}")
+  isActive         Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  variants         CatalogVariant[]
+
+  @@unique([deviceTypeId, brandId, normalizedName])
+  @@index([deviceTypeId, brandId])
+  @@index([brandId])
+  @@index([status])
+}
+
+model CatalogVariant {
+  id         String       @id @default(cuid())
+  modelId    String
+  model      CatalogModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  label      String
+  storage    String       @default("")
+  ram        String       @default("")
+  colorsJson String       @default("[]")
+  specsJson  String       @default("{}")
+  isActive   Boolean      @default(true)
+
+  @@index([modelId])
+}
+
+model CatalogSubmission {
+  id                  String    @id @default(cuid())
+  kind                String // BRAND | MODEL | BRAND_AND_MODEL
+  categoryId          String
+  deviceTypeId        String
+  brandId             String?
+  brandName           String
+  normalizedBrandName String
+  modelName           String    @default("")
+  normalizedModelName String    @default("")
+  storage             String    @default("")
+  ram                 String    @default("")
+  color               String    @default("")
+  listingId           String?
+  submittedById       String?
+  status              String    @default("PENDING") // PENDING | APPROVED | REJECTED | MERGED
+  reviewNote          String    @default("")
+  reviewedAt          DateTime?
+  createdAt           DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([normalizedBrandName, normalizedModelName])
 }

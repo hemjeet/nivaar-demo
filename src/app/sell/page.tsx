@@ -30,8 +30,55 @@ import {
   validateCategorySpecs,
 } from "@/lib/categorySpecs";
 import { getCategoryFormMeta } from "@/lib/categoryFormMeta";
+import { buildStandardizedTitle } from "@/lib/catalogUtils";
 import type { RealisticPriceSuggestion } from "@/lib/pricing";
 import { useApp } from "@/components/AppProvider";
+import { SearchableSelect } from "@/components/SearchableSelect";
+
+interface CatalogDeviceTypeDTO {
+  id: string;
+  categoryId: string;
+  slug: string;
+  label: string;
+  specKey: string;
+  hasScreen: boolean;
+  hasBattery: boolean;
+}
+
+interface CatalogCategoryDTO {
+  id: string;
+  slug: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  deviceTypes: CatalogDeviceTypeDTO[];
+}
+
+interface CatalogBrandDTO {
+  id: string;
+  name: string;
+  isRegional: boolean;
+}
+
+interface CatalogModelDTO {
+  id: string;
+  name: string;
+  defaultSpecs: Record<string, string>;
+  variantsCount: number;
+}
+
+interface CatalogVariantDTO {
+  id: string;
+  label: string;
+  storage: string;
+  ram: string;
+  colors: string[];
+  specs: Record<string, string>;
+}
+
+const OTHER_BRAND = "__other_brand__";
+const OTHER_MODEL = "__other_model__";
+const OTHER_COLOR = "__other_color__";
 
 const STEPS = [
   "Category",
@@ -56,11 +103,26 @@ export default function SellPage() {
   const [category, setCategory] = useState<string>("phones");
   const [subType, setSubType] = useState<string>("Smartphone");
 
-  // Stage 2 — Product Information (starts clean/dynamic per category!)
+  // Normalized DB-driven catalog state
+  const [catalogCategories, setCatalogCategories] = useState<CatalogCategoryDTO[]>([]);
+  const [catalogDeviceTypeId, setCatalogDeviceTypeId] = useState<string>("");
+  const [catalogBrands, setCatalogBrands] = useState<CatalogBrandDTO[]>([]);
+  const [loadingBrands, setLoadingBrands] = useState(false);
+  const [selectedBrandId, setSelectedBrandId] = useState<string>("");
+  const [catalogModels, setCatalogModels] = useState<CatalogModelDTO[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [selectedModelId, setSelectedModelId] = useState<string>("");
+  const [catalogVariants, setCatalogVariants] = useState<CatalogVariantDTO[]>([]);
+  const [loadingVariants, setLoadingVariants] = useState(false);
+  const [selectedVariantId, setSelectedVariantId] = useState<string>("");
+
+  // Stage 2 — Product Information (populated from catalog, with manual "Other" fallback)
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
   const [storage, setStorage] = useState("");
   const [ram, setRam] = useState("");
+  const [color, setColor] = useState("");
+  const [customColorMode, setCustomColorMode] = useState(false);
   const [purchaseYear, setPurchaseYear] = useState(2024);
   const [imeiMasked, setImeiMasked] = useState("");
 
@@ -98,50 +160,257 @@ export default function SellPage() {
   const [description, setDescription] = useState("");
   const [endUserDeclared, setEndUserDeclared] = useState(false);
 
+  const activeCatalogCat = catalogCategories.find((c) => c.id === category) || null;
+  const activeCatalogDeviceType =
+    activeCatalogCat?.deviceTypes.find((dt) => dt.id === catalogDeviceTypeId) ||
+    activeCatalogCat?.deviceTypes.find((dt) => dt.label === subType) ||
+    null;
+  const activeVariant =
+    catalogVariants.find((v) => v.id === selectedVariantId) || null;
+
+  const isCustomBrand = selectedBrandId === OTHER_BRAND;
+  const isCustomModel = selectedModelId === OTHER_MODEL || isCustomBrand;
+
   const meta = getCategoryFormMeta(category);
-  const hasScreenField =
-    meta.hasScreen && !(meta.noScreenSubTypes || []).includes(subType);
-  const hasBatteryField = meta.hasBattery;
+  const hasScreenField = activeCatalogDeviceType
+    ? activeCatalogDeviceType.hasScreen
+    : meta.hasScreen && !(meta.noScreenSubTypes || []).includes(subType);
+  const hasBatteryField = activeCatalogDeviceType
+    ? activeCatalogDeviceType.hasBattery
+    : meta.hasBattery;
   const specDefs = getSpecFieldsForCategory(category);
   const specValidation = validateCategorySpecs(category, categorySpecs);
   const completedSpecCount = specDefs.length - specValidation.missing.length;
 
-  const handleCategoryChange = (next: string) => {
-    const nextMeta = getCategoryFormMeta(next);
-    const defaultSub = nextMeta.subTypes[0] || "";
-    setCategory(next);
-    setSubType(defaultSub);
-    // Clear previous category fields so Apple / 256GB never leak into a Keyboard or Fridge!
+  // 1. Load Categories + Device Types from normalized DB catalog
+  useEffect(() => {
+    fetch("/api/catalog?scope=categories", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d?.categories?.length) return;
+        setCatalogCategories(d.categories);
+        const initCat = d.categories.find((c: CatalogCategoryDTO) => c.id === category) || d.categories[0];
+        if (initCat?.deviceTypes?.[0]) {
+          setCatalogDeviceTypeId(initCat.deviceTypes[0].id);
+          setSubType(initCat.deviceTypes[0].label);
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 2. Load Brands whenever Device Type changes
+  useEffect(() => {
+    if (!catalogDeviceTypeId) return;
+    let cancelled = false;
+    setLoadingBrands(true);
+    fetch(`/api/catalog?scope=brands&deviceTypeId=${encodeURIComponent(catalogDeviceTypeId)}`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : { brands: [] }))
+      .then((d) => {
+        if (!cancelled) setCatalogBrands(d.brands || []);
+      })
+      .catch(() => {
+        if (!cancelled) setCatalogBrands([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingBrands(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogDeviceTypeId]);
+
+  // 3. Load Models whenever Brand + Device Type change
+  useEffect(() => {
+    if (!catalogDeviceTypeId || !selectedBrandId || selectedBrandId === OTHER_BRAND) {
+      setCatalogModels([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingModels(true);
+    fetch(
+      `/api/catalog?scope=models&deviceTypeId=${encodeURIComponent(
+        catalogDeviceTypeId
+      )}&brandId=${encodeURIComponent(selectedBrandId)}`,
+      { cache: "no-store" }
+    )
+      .then((r) => (r.ok ? r.json() : { models: [] }))
+      .then((d) => {
+        if (!cancelled) setCatalogModels(d.models || []);
+      })
+      .catch(() => {
+        if (!cancelled) setCatalogModels([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingModels(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogDeviceTypeId, selectedBrandId]);
+
+  // 4. Load Variants whenever Model changes
+  useEffect(() => {
+    if (!selectedModelId || selectedModelId === OTHER_MODEL) {
+      setCatalogVariants([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingVariants(true);
+    fetch(`/api/catalog?scope=variants&modelId=${encodeURIComponent(selectedModelId)}`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : { variants: [] }))
+      .then((d) => {
+        if (cancelled) return;
+        const vars: CatalogVariantDTO[] = d.variants || [];
+        setCatalogVariants(vars);
+        if (d.defaultSpecs && Object.keys(d.defaultSpecs).length > 0) {
+          setCategorySpecs((prev) => ({ ...d.defaultSpecs, ...prev }));
+        }
+        // Auto-select if only 1 variant exists
+        if (vars.length === 1) {
+          const v = vars[0];
+          setSelectedVariantId(v.id);
+          if (v.storage) setStorage(v.storage);
+          setRam(v.ram || "");
+          if (v.specs && Object.keys(v.specs).length > 0) {
+            setCategorySpecs((prev) => ({ ...prev, ...v.specs }));
+          }
+          if (v.colors.length === 1) setColor(v.colors[0]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCatalogVariants([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVariants(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedModelId]);
+
+  const resetCatalogFromBrand = () => {
+    setSelectedBrandId("");
+    setSelectedModelId("");
+    setSelectedVariantId("");
+    setCatalogModels([]);
+    setCatalogVariants([]);
     setBrand("");
     setModel("");
     setStorage("");
     setRam("");
+    setColor("");
+    setCustomColorMode(false);
+  };
+
+  const resetCatalogFromModel = () => {
+    setSelectedModelId("");
+    setSelectedVariantId("");
+    setCatalogVariants([]);
+    setModel("");
+    setStorage("");
+    setRam("");
+    setColor("");
+    setCustomColorMode(false);
+  };
+
+  const handleCategoryChange = (next: string) => {
+    const nextMeta = getCategoryFormMeta(next);
+    const dbCat = catalogCategories.find((c) => c.id === next);
+    const firstDt = dbCat?.deviceTypes?.[0] || null;
+    const defaultSub = firstDt?.label || nextMeta.subTypes[0] || "";
+    setCategory(next);
+    setSubType(defaultSub);
+    setCatalogDeviceTypeId(firstDt?.id || "");
+    resetCatalogFromBrand();
     setImeiMasked("");
     setPriceInr("");
     setConditionGrade("");
     setBatteryHealth("");
     setBodyCondition("");
     const initialSpecs: Record<string, string> = {};
-    if (nextMeta.subTypeSpecKey && defaultSub) {
-      initialSpecs[nextMeta.subTypeSpecKey] = defaultSub;
+    const specKey = firstDt?.specKey || nextMeta.subTypeSpecKey;
+    if (specKey && defaultSub) {
+      initialSpecs[specKey] = defaultSub;
     }
     setCategorySpecs(initialSpecs);
-    const nextHasScreen =
-      nextMeta.hasScreen && !(nextMeta.noScreenSubTypes || []).includes(defaultSub);
+    const nextHasScreen = firstDt
+      ? firstDt.hasScreen
+      : nextMeta.hasScreen && !(nextMeta.noScreenSubTypes || []).includes(defaultSub);
     setScreenCondition(nextHasScreen ? "" : "N/A (No screen)");
   };
 
-  const handleSubTypeChange = (nextSub: string) => {
-    setSubType(nextSub);
-    if (meta.subTypeSpecKey) {
+  const handleSubTypeChange = (nextSubOrId: string) => {
+    const dbDt =
+      activeCatalogCat?.deviceTypes.find(
+        (dt) => dt.id === nextSubOrId || dt.label === nextSubOrId
+      ) || null;
+    const nextLabel = dbDt?.label || nextSubOrId;
+    setSubType(nextLabel);
+    setCatalogDeviceTypeId(dbDt?.id || "");
+    resetCatalogFromBrand();
+    const specKey = dbDt?.specKey || meta.subTypeSpecKey;
+    if (specKey) {
       setCategorySpecs((prev) => ({
         ...prev,
-        [meta.subTypeSpecKey as string]: nextSub,
+        [specKey]: nextLabel,
       }));
     }
-    const nextHasScreen =
-      meta.hasScreen && !(meta.noScreenSubTypes || []).includes(nextSub);
+    const nextHasScreen = dbDt
+      ? dbDt.hasScreen
+      : meta.hasScreen && !(meta.noScreenSubTypes || []).includes(nextLabel);
     setScreenCondition(nextHasScreen ? "" : "N/A (No screen)");
+  };
+
+  const handleBrandSelect = (nextBrandId: string) => {
+    setSelectedBrandId(nextBrandId);
+    resetCatalogFromModel();
+    if (nextBrandId === OTHER_BRAND) {
+      setBrand("");
+      setSelectedModelId(OTHER_MODEL);
+    } else {
+      const found = catalogBrands.find((b) => b.id === nextBrandId);
+      setBrand(found?.name || "");
+    }
+  };
+
+  const handleModelSelect = (nextModelId: string) => {
+    setSelectedModelId(nextModelId);
+    setSelectedVariantId("");
+    setCatalogVariants([]);
+    setStorage("");
+    setRam("");
+    setColor("");
+    setCustomColorMode(false);
+    if (nextModelId === OTHER_MODEL) {
+      setModel("");
+    } else {
+      const found = catalogModels.find((m) => m.id === nextModelId);
+      setModel(found?.name || "");
+      if (found?.defaultSpecs && Object.keys(found.defaultSpecs).length > 0) {
+        setCategorySpecs((prev) => ({ ...prev, ...found.defaultSpecs }));
+      }
+    }
+  };
+
+  const handleVariantSelect = (nextVariantId: string) => {
+    setSelectedVariantId(nextVariantId);
+    setColor("");
+    setCustomColorMode(false);
+    const v = catalogVariants.find((item) => item.id === nextVariantId);
+    if (!v) return;
+    setStorage(v.storage || v.label);
+    setRam(v.ram || "");
+    if (v.specs && Object.keys(v.specs).length > 0) {
+      setCategorySpecs((prev) => ({ ...prev, ...v.specs }));
+    }
+    if (v.colors.length === 1) {
+      setColor(v.colors[0]);
+    }
   };
 
   useEffect(() => {
@@ -222,8 +491,13 @@ export default function SellPage() {
 
   const validateStep = (n: number): string | null => {
     if (n === 2) {
-      if (!brand.trim() || !model.trim() || !storage.trim()) {
-        return `Brand, Model, and ${meta.primaryLabel} are required.`;
+      if (!brand.trim()) return "Please select a brand (or choose Other / Brand not listed).";
+      if (!model.trim()) return "Please select a model (or choose Other / Model not listed).";
+      if (!isCustomModel && catalogVariants.length > 0 && !selectedVariantId) {
+        return "Please select a valid variant before continuing.";
+      }
+      if (!storage.trim()) {
+        return `${meta.primaryLabel} is required.`;
       }
     }
     if (n === 3 && !specValidation.ok) {
@@ -317,18 +591,27 @@ export default function SellPage() {
     setError("");
     setSubmitting(true);
     try {
-      const computedTitle = `${brand.trim()} ${model.trim()} ${storage.trim()}`.trim();
+      const computedTitle =
+        buildStandardizedTitle({ category, brand, model, storage, ram, color }) ||
+        `${brand.trim()} ${model.trim()} ${storage.trim()}`.trim();
       const res = await fetch("/api/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           category,
+          deviceType: subType,
           brand,
           model,
           title: computedTitle,
           description: description.trim(),
           storage,
           ram,
+          color: color.trim(),
+          catalogDeviceTypeId: catalogDeviceTypeId || null,
+          catalogBrandId: isCustomBrand ? null : selectedBrandId || null,
+          catalogModelId: isCustomModel ? null : selectedModelId || null,
+          catalogVariantId: selectedVariantId || null,
+          customEntry: isCustomBrand || isCustomModel,
           purchaseYear,
           categorySpecs,
           priceInr: Number(priceInr),
@@ -381,7 +664,14 @@ export default function SellPage() {
   };
 
   const progressPct = Math.round((step / STEPS.length) * 100);
-  const computedTitle = `${brand.trim()} ${model.trim()} ${storage.trim()}`.trim();
+  const computedTitle = buildStandardizedTitle({
+    category,
+    brand,
+    model,
+    storage,
+    ram,
+    color,
+  });
 
   return (
     <div className="max-w-[880px] mx-auto px-4 py-8 space-y-6">
@@ -523,7 +813,21 @@ export default function SellPage() {
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-              {CATEGORIES.map((c) => (
+              {(catalogCategories.length > 0
+                ? catalogCategories
+                : CATEGORIES.map((c) => ({
+                    id: c.id,
+                    shortLabel: c.shortLabel,
+                    description:
+                      c.id === "desktops"
+                        ? "Desktops, keyboards, mice, routers, printers, UPS & docks"
+                        : c.id === "audio"
+                          ? "Headphones, earbuds, smartwatches & speakers"
+                          : c.id === "appliances"
+                            ? "TVs, fridges, washing machines, ACs, microwaves & purifiers"
+                            : c.label,
+                  }))
+              ).map((c) => (
                 <button
                   type="button"
                   key={c.id}
@@ -536,41 +840,33 @@ export default function SellPage() {
                 >
                   <div className="font-heading font-bold text-[15px]">{c.shortLabel}</div>
                   <div className="text-[12px] text-[#53615D] mt-0.5">
-                    {c.id === "desktops"
-                      ? "Desktops, keyboards, mice, routers, printers, UPS & docks"
-                      : c.id === "audio"
-                        ? "Headphones, earbuds, smartwatches & speakers"
-                        : c.id === "appliances"
-                          ? "TVs, fridges, washing machines, ACs, microwaves & purifiers"
-                          : c.label}
+                    {c.description}
                   </div>
                 </button>
               ))}
             </div>
 
-            {/* Dynamic Sub-Type Dropdown for the Selected Category */}
-            <div className="pt-2">
-              <label className="block space-y-1.5 text-[13px] max-w-md">
-                <span className="font-semibold text-[#172522]">
-                  What exactly are you selling?{" "}
-                  <span className="text-rose-600">*</span>
-                </span>
-                <select
-                  value={subType}
-                  onChange={(e) => handleSubTypeChange(e.target.value)}
-                  className="input-field font-medium"
-                >
-                  {meta.subTypes.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-[12px] text-[#53615D]">
-                  Form fields in the next steps automatically adapt for{" "}
-                  <strong className="text-[#124B43]">{subType}</strong>.
-                </span>
-              </label>
+            {/* Dynamic Searchable Device Type Dropdown */}
+            <div className="pt-2 max-w-md space-y-1.5">
+              <SearchableSelect
+                label="What exactly are you selling?"
+                required
+                value={catalogDeviceTypeId || subType}
+                options={(activeCatalogCat?.deviceTypes?.length
+                  ? activeCatalogCat.deviceTypes.map((dt) => ({
+                      value: dt.id,
+                      label: dt.label,
+                    }))
+                  : meta.subTypes.map((opt) => ({ value: opt, label: opt }))
+                )}
+                placeholder="Select device type..."
+                searchPlaceholder="Search device types..."
+                onChange={handleSubTypeChange}
+              />
+              <span className="block text-[12px] text-[#53615D]">
+                Brands, models, variants &amp; specs adapt automatically for{" "}
+                <strong className="text-[#124B43]">{subType}</strong>.
+              </span>
             </div>
           </div>
         )}
@@ -588,28 +884,108 @@ export default function SellPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
-              <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">
-                  Brand <span className="text-rose-600">*</span>
-                </span>
-                <input
-                  value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
-                  placeholder={meta.brandPlaceholder}
-                  className="input-field"
+              {/* Brand — searchable cascading dropdown */}
+              <div className="space-y-2">
+                <SearchableSelect
+                  label="Brand"
+                  required
+                  value={selectedBrandId}
+                  loading={loadingBrands}
+                  options={catalogBrands.map((b) => ({
+                    value: b.id,
+                    label: b.name,
+                    badge: b.isRegional ? "India / Regional" : undefined,
+                  }))}
+                  placeholder="Select brand..."
+                  searchPlaceholder="Search brands (e.g. Apple, Lava, boAt)..."
+                  emptyMessage="No matching brand in catalog"
+                  otherOption={{
+                    value: OTHER_BRAND,
+                    label: "Other / Brand not listed",
+                  }}
+                  onChange={handleBrandSelect}
                 />
-              </label>
-              <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">
-                  Model <span className="text-rose-600">*</span>
-                </span>
-                <input
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={meta.modelPlaceholder}
-                  className="input-field"
+                {isCustomBrand && (
+                  <div className="space-y-1">
+                    <input
+                      value={brand}
+                      onChange={(e) => setBrand(e.target.value)}
+                      placeholder="Type brand name manually"
+                      className="input-field"
+                    />
+                    <span className="text-[11px] text-[#667570]">
+                      Submitted for admin catalog review to prevent duplicates.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Model — dependent searchable dropdown */}
+              <div className="space-y-2">
+                <SearchableSelect
+                  label="Model"
+                  required
+                  disabled={!selectedBrandId}
+                  loading={loadingModels}
+                  value={selectedModelId}
+                  options={catalogModels.map((m) => ({
+                    value: m.id,
+                    label: m.name,
+                    sublabel:
+                      m.variantsCount > 0
+                        ? `${m.variantsCount} variant${m.variantsCount === 1 ? "" : "s"}`
+                        : undefined,
+                  }))}
+                  placeholder={
+                    selectedBrandId ? "Select model..." : "Choose a brand first"
+                  }
+                  searchPlaceholder="Search models..."
+                  emptyMessage="No models listed for this brand yet"
+                  otherOption={{
+                    value: OTHER_MODEL,
+                    label: "Other / Model not listed",
+                  }}
+                  onChange={handleModelSelect}
                 />
-              </label>
+                {isCustomModel && selectedBrandId && (
+                  <div className="space-y-1">
+                    <input
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                      placeholder="Type exact model name manually"
+                      className="input-field"
+                    />
+                    <span className="text-[11px] text-[#667570]">
+                      Submitted for admin catalog review to prevent duplicates.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Variant — auto-populates valid storage, RAM, colors & specs */}
+              {!isCustomModel && selectedModelId && catalogVariants.length > 0 && (
+                <div className="sm:col-span-2">
+                  <SearchableSelect
+                    label="Variant"
+                    required
+                    loading={loadingVariants}
+                    value={selectedVariantId}
+                    options={catalogVariants.map((v) => ({
+                      value: v.id,
+                      label: v.label,
+                      sublabel:
+                        v.colors.length > 0
+                          ? `Colors: ${v.colors.slice(0, 4).join(", ")}${v.colors.length > 4 ? "…" : ""}`
+                          : undefined,
+                    }))}
+                    placeholder="Select exact variant..."
+                    searchPlaceholder="Search storage / RAM / edition..."
+                    onChange={handleVariantSelect}
+                  />
+                </div>
+              )}
+
+              {/* Storage / Primary Spec */}
               <label className="space-y-1.5 block">
                 <span className="font-semibold text-[#172522]">
                   {meta.primaryLabel} <span className="text-rose-600">*</span>
@@ -617,19 +993,60 @@ export default function SellPage() {
                 <input
                   value={storage}
                   onChange={(e) => setStorage(e.target.value)}
+                  readOnly={Boolean(activeVariant?.storage)}
                   placeholder={meta.primaryPlaceholder}
-                  className="input-field"
+                  className={`input-field ${
+                    activeVariant?.storage ? "bg-[#F2F5F2] text-[#124B43] font-medium" : ""
+                  }`}
                 />
               </label>
+
+              {/* Separate RAM field */}
               <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">{meta.variantLabel}</span>
+                <span className="font-semibold text-[#172522]">RAM</span>
                 <input
                   value={ram}
                   onChange={(e) => setRam(e.target.value)}
-                  placeholder={meta.variantPlaceholder}
-                  className="input-field"
+                  readOnly={Boolean(activeVariant?.ram)}
+                  placeholder="e.g. 8GB RAM, 16GB RAM (if applicable)"
+                  className={`input-field ${
+                    activeVariant?.ram ? "bg-[#F2F5F2] text-[#124B43] font-medium" : ""
+                  }`}
                 />
               </label>
+
+              {/* Separate Color / Finish field */}
+              <div className="space-y-1.5">
+                {activeVariant && activeVariant.colors.length > 0 && !customColorMode ? (
+                  <SearchableSelect
+                    label="Color / Finish"
+                    value={color}
+                    options={activeVariant.colors.map((c) => ({ value: c, label: c }))}
+                    placeholder="Select color..."
+                    searchPlaceholder="Search colors..."
+                    otherOption={{ value: OTHER_COLOR, label: "Other color" }}
+                    onChange={(val) => {
+                      if (val === OTHER_COLOR) {
+                        setCustomColorMode(true);
+                        setColor("");
+                      } else {
+                        setColor(val);
+                      }
+                    }}
+                  />
+                ) : (
+                  <label className="space-y-1.5 block">
+                    <span className="font-semibold text-[#172522]">Color / Finish</span>
+                    <input
+                      value={color}
+                      onChange={(e) => setColor(e.target.value)}
+                      placeholder="e.g. Natural Titanium, Black, Silver"
+                      className="input-field"
+                    />
+                  </label>
+                )}
+              </div>
+
               <label className="space-y-1.5 block">
                 <span className="font-semibold text-[#172522]">
                   Purchase Year <span className="text-rose-600">*</span>
@@ -639,14 +1056,15 @@ export default function SellPage() {
                   onChange={(e) => setPurchaseYear(Number(e.target.value))}
                   className="input-field"
                 >
-                  {[2026, 2025, 2024, 2023, 2022, 2021, 2020].map((y) => (
+                  {[2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018].map((y) => (
                     <option key={y} value={y}>
                       {y}
                     </option>
                   ))}
                 </select>
               </label>
-              <label className="space-y-1.5 block">
+
+              <label className="space-y-1.5 block sm:col-span-2">
                 <span className="font-semibold text-[#172522]">{meta.serialLabel}</span>
                 <input
                   value={imeiMasked}
@@ -656,6 +1074,13 @@ export default function SellPage() {
                 />
               </label>
             </div>
+
+            {computedTitle && (
+              <div className="rounded-[10px] bg-[#E9F1EE] border border-[#124B43]/20 px-3.5 py-2.5 text-[13px]">
+                <span className="text-[#4B5C57]">Standardized listing title: </span>
+                <strong className="text-[#124B43] font-heading">{computedTitle}</strong>
+              </div>
+            )}
           </div>
         )}
 

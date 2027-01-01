@@ -14,6 +14,7 @@ import {
 import { formatINR, timeAgo } from "@/lib/constants";
 import type { ListingDTO, ReportDTO } from "@/lib/types";
 import { useApp } from "@/components/AppProvider";
+import { AdminCatalogTab } from "@/components/AdminCatalogTab";
 
 interface ModerationItem extends ListingDTO {
   reports: ReportDTO[];
@@ -43,7 +44,7 @@ interface FeedbackItem {
 
 export default function AdminModerationPage() {
   const { user, authLoading, openAuthModal, showToast } = useApp();
-  const [tab, setTab] = useState<"listings" | "verifications" | "feedback">("listings");
+  const [tab, setTab] = useState<"listings" | "verifications" | "catalog" | "feedback">("listings");
   const [queue, setQueue] = useState<ModerationItem[]>([]);
   const [verifications, setVerifications] = useState<VerificationItem[]>([]);
   const [feedback, setFeedback] = useState<FeedbackItem[]>([]);
@@ -193,9 +194,21 @@ export default function AdminModerationPage() {
         >
           Feedback ({feedback.length})
         </button>
+        <button
+          onClick={() => setTab("catalog")}
+          className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+            tab === "catalog"
+              ? "bg-[#141414] text-white"
+              : "bg-[#F5F6F8] text-[#57585A]"
+          }`}
+        >
+          Catalog
+        </button>
       </div>
 
-      {loading ? (
+      {tab === "catalog" ? (
+        <AdminCatalogTab onToast={showToast} />
+      ) : loading ? (
         <div className="py-10 text-xs text-[#73767C]">Refreshing queues...</div>
       ) : tab === "listings" ? (
         queue.length === 0 ? (

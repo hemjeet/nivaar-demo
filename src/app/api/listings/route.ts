@@ -12,6 +12,11 @@ import {
 } from "@/lib/moderation";
 import { matchCategoryIdsForQuery } from "@/lib/constants";
 import { publicUserSelect, serializeListing } from "@/lib/serializers";
+import {
+  buildStandardizedTitle,
+  normalizeCatalogKey,
+  safeParseStringArray,
+} from "@/lib/catalogUtils";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -231,6 +236,116 @@ export async function POST(req: NextRequest) {
 
   const d = parsed.data;
 
+  // Server-side normalized catalog validation (preserves manual "Other / not listed" entries)
+  let resolvedBrand = d.brand;
+  let resolvedModel = d.model;
+  let resolvedStorage = d.storage;
+  let resolvedRam = d.ram || "";
+  let resolvedColor = d.color || "";
+  let resolvedBrandId: string | null = d.catalogBrandId || null;
+  let resolvedModelId: string | null = d.catalogModelId || null;
+  let resolvedVariantId: string | null = d.catalogVariantId || null;
+  let isCustomEntry = Boolean(d.customEntry);
+  let resolvedDeviceType = d.deviceType || "";
+  let resolvedDeviceTypeId: string | null = d.catalogDeviceTypeId || null;
+
+  if (resolvedDeviceTypeId) {
+    const dtRow = await prisma.catalogDeviceType.findUnique({
+      where: { id: resolvedDeviceTypeId },
+      select: { id: true, categoryId: true, label: true },
+    });
+    if (!dtRow || dtRow.categoryId !== d.category) {
+      return NextResponse.json(
+        { error: "Selected device type does not match the chosen category." },
+        { status: 400 }
+      );
+    }
+    resolvedDeviceType = dtRow.label;
+  }
+
+  if (resolvedBrandId) {
+    const brandRow = await prisma.catalogBrand.findUnique({
+      where: { id: resolvedBrandId },
+      select: { id: true, name: true, status: true },
+    });
+    if (!brandRow || brandRow.status !== "APPROVED") {
+      return NextResponse.json(
+        { error: "Selected brand is invalid or unavailable." },
+        { status: 400 }
+      );
+    }
+    resolvedBrand = brandRow.name;
+  } else {
+    isCustomEntry = true;
+  }
+
+  if (resolvedModelId) {
+    const modelRow = await prisma.catalogModel.findUnique({
+      where: { id: resolvedModelId },
+      select: { id: true, brandId: true, deviceTypeId: true, name: true, status: true },
+    });
+    if (!modelRow || modelRow.status !== "APPROVED") {
+      return NextResponse.json(
+        { error: "Selected model is invalid or unavailable." },
+        { status: 400 }
+      );
+    }
+    if (resolvedBrandId && modelRow.brandId !== resolvedBrandId) {
+      return NextResponse.json(
+        { error: "Selected model does not belong to the selected brand." },
+        { status: 400 }
+      );
+    }
+    if (resolvedDeviceTypeId && modelRow.deviceTypeId !== resolvedDeviceTypeId) {
+      return NextResponse.json(
+        { error: "Selected model does not match the selected device type." },
+        { status: 400 }
+      );
+    }
+    resolvedModel = modelRow.name;
+    resolvedBrandId = modelRow.brandId;
+    resolvedDeviceTypeId = modelRow.deviceTypeId;
+  } else {
+    isCustomEntry = true;
+  }
+
+  if (resolvedVariantId) {
+    const varRow = await prisma.catalogVariant.findUnique({
+      where: { id: resolvedVariantId },
+      select: { id: true, modelId: true, storage: true, ram: true, colorsJson: true },
+    });
+    if (!varRow || (resolvedModelId && varRow.modelId !== resolvedModelId)) {
+      return NextResponse.json(
+        { error: "Selected variant does not match the selected model." },
+        { status: 400 }
+      );
+    }
+    if (varRow.storage) resolvedStorage = varRow.storage;
+    if (varRow.ram) resolvedRam = varRow.ram;
+    const validColors = safeParseStringArray(varRow.colorsJson);
+    if (
+      resolvedColor &&
+      validColors.length > 0 &&
+      resolvedColor.toLowerCase() !== "other" &&
+      !validColors.some((c) => c.toLowerCase() === resolvedColor.toLowerCase())
+    ) {
+      return NextResponse.json(
+        { error: "Selected color is not valid for this model variant." },
+        { status: 400 }
+      );
+    }
+  }
+
+  const standardizedTitle =
+    buildStandardizedTitle({
+      category: d.category,
+      brand: resolvedBrand,
+      model: resolvedModel,
+      storage: resolvedStorage,
+      ram: resolvedRam,
+      color: resolvedColor,
+    }) || d.title;
+
   // Objective #6: Strict mandatory category-specific fields BEFORE approval
   const specCheck = validateCategorySpecs(d.category, d.categorySpecs);
   if (!specCheck.ok) {
@@ -277,9 +392,9 @@ export async function POST(req: NextRequest) {
   const duplicate = await prisma.listing.findFirst({
     where: {
       sellerId: user.id,
-      brand: d.brand,
-      model: d.model,
-      storage: d.storage,
+      brand: resolvedBrand,
+      model: resolvedModel,
+      storage: resolvedStorage,
       status: "ACTIVE",
       approvalStatus: { in: ["APPROVED", "PENDING_REVIEW"] },
     },
@@ -297,8 +412,8 @@ export async function POST(req: NextRequest) {
   // Objective #5: Realistic pricing calculation + verdict
   const pricing = suggestRealisticPrice({
     category: d.category,
-    brand: d.brand,
-    model: d.model,
+    brand: resolvedBrand,
+    model: resolvedModel,
     purchaseYear: d.purchaseYear,
     conditionGrade: d.conditionGrade,
     batteryHealth: d.batteryHealth ?? null,
@@ -310,7 +425,7 @@ export async function POST(req: NextRequest) {
 
   // Objective #1 & #4: Automated spam & dealer text scan
   const scan = scanListingForSpamAndDealer({
-    title: d.title,
+    title: standardizedTitle,
     description: d.description,
     defectsNote: d.defectsNote,
     priceVerdict: pricing.verdict,
@@ -331,13 +446,19 @@ export async function POST(req: NextRequest) {
   const created = await prisma.listing.create({
     data: {
       sellerId: user.id,
-      title: d.title,
+      title: standardizedTitle,
       description: d.description,
       category: d.category,
-      brand: d.brand,
-      model: d.model,
-      storage: d.storage,
-      ram: d.ram || "",
+      deviceType: resolvedDeviceType,
+      brand: resolvedBrand,
+      model: resolvedModel,
+      storage: resolvedStorage,
+      ram: resolvedRam,
+      color: resolvedColor,
+      catalogBrandId: resolvedBrandId,
+      catalogModelId: resolvedModelId,
+      catalogVariantId: resolvedVariantId,
+      customEntry: isCustomEntry,
       purchaseYear: d.purchaseYear,
       categorySpecs: JSON.stringify(d.categorySpecs),
       priceInr: d.priceInr,
@@ -378,6 +499,50 @@ export async function POST(req: NextRequest) {
       _count: { select: { savedBy: true, reports: true } },
     },
   });
+
+  // Queue user-submitted brand/model entries for admin catalog review (prevents duplicates!)
+  if (isCustomEntry && resolvedDeviceTypeId) {
+    const kind =
+      !resolvedBrandId && !resolvedModelId
+        ? "BRAND_AND_MODEL"
+        : !resolvedBrandId
+          ? "BRAND"
+          : "MODEL";
+    const normBrand = normalizeCatalogKey(resolvedBrand);
+    const normModel = normalizeCatalogKey(resolvedModel);
+
+    const existingSub = await prisma.catalogSubmission.findFirst({
+      where: {
+        deviceTypeId: resolvedDeviceTypeId,
+        normalizedBrandName: normBrand,
+        normalizedModelName: normModel,
+        status: "PENDING",
+      },
+      select: { id: true },
+    });
+    if (!existingSub) {
+      await prisma.catalogSubmission
+        .create({
+          data: {
+            kind,
+            categoryId: d.category,
+            deviceTypeId: resolvedDeviceTypeId,
+            brandId: resolvedBrandId,
+            brandName: resolvedBrand,
+            normalizedBrandName: normBrand,
+            modelName: resolvedModel,
+            normalizedModelName: normModel,
+            storage: resolvedStorage,
+            ram: resolvedRam,
+            color: resolvedColor,
+            listingId: created.id,
+            submittedById: user.id,
+            status: "PENDING",
+          },
+        })
+        .catch(() => {});
+    }
+  }
 
   return NextResponse.json(
     {
