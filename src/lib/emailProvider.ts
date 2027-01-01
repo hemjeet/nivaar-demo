@@ -130,6 +130,8 @@ export async function sendEmailOtp(params: {
     });
 
     if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      console.error("Resend email delivery failed:", res.status, detail.slice(0, 300));
       return {
         ok: false,
         mode: "resend",
@@ -138,7 +140,8 @@ export async function sendEmailOtp(params: {
     }
 
     return { ok: true, mode: "resend" };
-  } catch {
+  } catch (err) {
+    console.error("Resend email request error:", err instanceof Error ? err.message : "unknown");
     return {
       ok: false,
       mode: "resend",
