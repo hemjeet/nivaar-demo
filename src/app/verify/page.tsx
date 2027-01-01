@@ -164,17 +164,17 @@ function VerifyContent() {
         </p>
       </div>
 
-      {/* Clear Distinction Between Email Verification & Government ID Verification */}
+      {/* Clear Distinction: What Email Verified Means */}
       <div className="card-surface p-4 space-y-1.5 text-[12px] text-[#4B5C57]">
         <div className="font-semibold text-[#172522] flex items-center gap-1.5">
           <Info className="w-4 h-4 text-[#124B43]" />
-          Email Verified vs. ID Verified
+          What the &ldquo;Email Verified&rdquo; badge means
         </div>
         <p className="leading-relaxed">
           <strong>Email Verified</strong> confirms control of an email inbox only
-          — it does <strong>not</strong> represent government ID verification.
-          Always inspect gadgets, serial numbers, and invoices in person at a safe
-          public meetup before paying.
+          — it does <strong>not</strong> confirm government identity. Always inspect
+          gadgets, serial numbers, and invoices in person at a safe public exchange
+          zone before paying.
         </p>
       </div>
 
@@ -359,7 +359,7 @@ function VerifyContent() {
                   requiredForMvp: false,
                   summary:
                     "Optional future trust badge via authorized DigiLocker consent. Not required for MVP.",
-                  badgeLabel: "ID Verified",
+                  badgeLabel: "Planned",
                 },
               ]
           ).map((tier) => (

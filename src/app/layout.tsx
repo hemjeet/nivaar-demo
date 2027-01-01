@@ -89,6 +89,12 @@ export default function RootLayout({
                 <a href="/messages" className="hover:text-[#124B43]">
                   Messages
                 </a>
+                <a href="/terms" className="hover:text-[#124B43]">
+                  Terms
+                </a>
+                <a href="/privacy" className="hover:text-[#124B43]">
+                  Privacy
+                </a>
                 <DemoFeedbackButton />
               </nav>
 

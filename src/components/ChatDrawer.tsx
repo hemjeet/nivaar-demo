@@ -306,6 +306,15 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
               </div>
             )}
 
+            {/* Safe Exchange Guidance */}
+            <div className="px-4 py-2 bg-amber-50 border-b border-amber-200/80 text-[12px] text-amber-900 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+              <span>
+                Meet at CCTV-covered public exchange zones and inspect the device before
+                paying. Never scan QR codes or send advance UPI tokens.
+              </span>
+            </div>
+
             {/* Message Feed */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#FAFAFB]">
               {messages.map((m) => {

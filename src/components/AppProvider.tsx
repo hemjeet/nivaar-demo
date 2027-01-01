@@ -2,14 +2,61 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { X } from "lucide-react";
+import {
+  Check,
+  Eye,
+  EyeOff,
+  MailCheck,
+  X,
+} from "lucide-react";
 import { INDIA_CITIES } from "@/lib/constants";
 import type { PublicUserDTO } from "@/lib/types";
 import { ChatDrawer } from "./ChatDrawer";
 
 interface AppUser extends PublicUserDTO {
-  phone?: string;
+  phone?: string | null;
   email?: string | null;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function evaluatePassword(pw: string) {
+  const hasLen = pw.length >= 8;
+  const hasLetter = /[A-Za-z]/.test(pw);
+  const hasNumber = /\d/.test(pw);
+  const hasBonus = pw.length >= 12 || (/[^A-Za-z0-9]/.test(pw) && /[A-Z]/.test(pw));
+  const score =
+    (hasLen ? 1 : 0) +
+    (hasLetter ? 1 : 0) +
+    (hasNumber ? 1 : 0) +
+    (hasLen && hasBonus ? 1 : 0);
+  const label =
+    pw.length === 0
+      ? ""
+      : score <= 1
+        ? "Weak"
+        : score === 2
+          ? "Fair"
+          : score === 3
+            ? "Good"
+            : "Strong";
+  const barColor =
+    score <= 1
+      ? "bg-rose-500"
+      : score === 2
+        ? "bg-amber-500"
+        : score === 3
+          ? "bg-[#124B43]"
+          : "bg-emerald-600";
+  const textColor =
+    score <= 1
+      ? "text-rose-600"
+      : score === 2
+        ? "text-amber-700"
+        : score === 3
+          ? "text-[#124B43]"
+          : "text-emerald-700";
+  return { hasLen, hasLetter, hasNumber, hasBonus, score, label, barColor, textColor };
 }
 
 type AuthTab = "login" | "register";
@@ -55,23 +102,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Login tab state (Email/Username/Mobile + Password)
+  // Login tab state (Email, or legacy username/mobile + Password)
   const [identifier, setIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [showLoginPw, setShowLoginPw] = useState(false);
 
-  // Register tab state (Email-first OTP verification on /verify)
+  // Register tab state (Minimal email-first signup; OTP verification on /verify)
   const [regName, setRegName] = useState("");
-  const [regUsername, setRegUsername] = useState("");
-  const [regPhone, setRegPhone] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
+  const [showRegPw, setShowRegPw] = useState(false);
   const [regCity, setRegCity] = useState<string>("Delhi");
   const [regEndUser, setRegEndUser] = useState(false);
   const [regAgeConfirmed, setRegAgeConfirmed] = useState(false);
+  const [regPoliciesAccepted, setRegPoliciesAccepted] = useState(false);
+  const [regTouched, setRegTouched] = useState<Record<string, boolean>>({});
+  const [regSubmitted, setRegSubmitted] = useState(false);
+
   const [forgotOpen, setForgotOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [resetNewPassword, setResetNewPassword] = useState("");
+  const [showResetPw, setShowResetPw] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [resetCooldown, setResetCooldown] = useState(0);
   const [resetDemoCode, setResetDemoCode] = useState<string | null>(null);
@@ -228,23 +280,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const pwStrength = evaluatePassword(regPassword);
+  const nameError =
+    regName.trim().length < 2 ? "Enter your full name (at least 2 characters)." : "";
+  const cityError = !regCity.trim() ? "Select your city." : "";
+  const emailError = !regEmail.trim()
+    ? "Enter your email address."
+    : !EMAIL_RE.test(regEmail.trim())
+      ? "Enter a valid email address."
+      : "";
+  const passwordError = !regPassword
+    ? "Create a password."
+    : !pwStrength.hasLen
+      ? "Use at least 8 characters."
+      : !pwStrength.hasLetter || !pwStrength.hasNumber
+        ? "Include at least one letter and one number."
+        : "";
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
+    setRegSubmitted(true);
     setAuthError("");
+    if (nameError || cityError || emailError || passwordError) {
+      setAuthError("Please fix the highlighted fields above.");
+      return;
+    }
+    if (!regEndUser) {
+      setAuthError("Confirm you are an individual end-user, not a dealer or broker.");
+      return;
+    }
+    if (!regAgeConfirmed) {
+      setAuthError("You must confirm you are 18 years or older to join Nivaar.");
+      return;
+    }
+    if (!regPoliciesAccepted) {
+      setAuthError("Please accept the Terms of Service and Privacy Policy.");
+      return;
+    }
+    setSubmitting(true);
     try {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: regName,
-          username: regUsername,
-          phone: regPhone,
-          email: regEmail,
+          name: regName.trim(),
+          email: regEmail.trim(),
           password: regPassword,
           city: regCity,
           endUserOnly: regEndUser,
           ageConfirmed: regAgeConfirmed,
+          termsAccepted: regPoliciesAccepted,
+          privacyAccepted: regPoliciesAccepted,
         }),
       });
       const data = await res.json();
@@ -254,7 +340,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       setUser(data.user);
       setAuthOpen(false);
-      showToast("Account created! Verify your email to unlock posting & chat.");
+      setRegSubmitted(false);
+      setRegTouched({});
+      setRegPassword("");
+      setShowRegPw(false);
+      showToast("Account created! Enter the 6-digit code sent to your email.");
       router.push("/verify");
     } finally {
       setSubmitting(false);
@@ -317,29 +407,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       {children}
 
       {authOpen && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl bg-white shadow-2xl border border-[#E5E7EB]">
+        <div
+          className="fixed inset-0 z-50 bg-[#172522]/45 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            authTab === "register"
+              ? "Create Nivaar Marketplace Account"
+              : "Log in to Nivaar Marketplace"
+          }
+        >
+          <div className="w-full max-w-[440px] max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-[#E3E7DF]">
             {/* Header */}
-            <div className="px-5 py-4 border-b border-[#F0F1F1] flex items-center justify-between sticky top-0 bg-white z-10">
-              <div className="flex items-center gap-2">
+            <div className="px-5 py-4 border-b border-[#EFF2EB] flex items-center justify-between sticky top-0 bg-white z-10">
+              <div className="flex items-center gap-2.5">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/brand/nivaar-icon.png"
-                  alt="Nivaar"
+                  alt="Nivaar Marketplace"
                   width={32}
                   height={32}
                   className="w-6 h-6 object-contain"
                 />
-                <h2 className="text-base font-bold text-[#141414]">
+                <h2 className="font-heading text-[16px] font-bold text-[#172522]">
                   {authTab === "register"
-                    ? "Create End-User Account"
+                    ? "Create Account"
                     : "Log in to Nivaar"}
                 </h2>
               </div>
               <button
+                type="button"
                 onClick={() => setAuthOpen(false)}
-                className="p-1.5 rounded-full hover:bg-[#F5F6F8] text-[#57585A]"
-                aria-label="Close"
+                className="p-1.5 rounded-full hover:bg-[#EFF2EB] text-[#53615D] transition"
+                aria-label="Close modal"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -347,17 +447,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
             {/* Tabs */}
             <div className="px-5 pt-4">
-              <div className="grid grid-cols-2 p-1 rounded-lg bg-[#F0F1F1] text-xs font-bold">
+              <div className="grid grid-cols-2 p-1 rounded-[10px] bg-[#EFF2EB] text-[13px] font-semibold">
                 <button
                   type="button"
                   onClick={() => {
                     setAuthTab("login");
                     setAuthError("");
                   }}
-                  className={`py-2 rounded-md transition ${
+                  className={`py-2 rounded-[8px] transition ${
                     authTab === "login"
-                      ? "bg-white text-[#141414] shadow-xs"
-                      : "text-[#57585A]"
+                      ? "bg-white text-[#172522] shadow-xs"
+                      : "text-[#53615D] hover:text-[#172522]"
                   }`}
                 >
                   Log in
@@ -368,10 +468,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     setAuthTab("register");
                     setAuthError("");
                   }}
-                  className={`py-2 rounded-md transition ${
+                  className={`py-2 rounded-[8px] transition ${
                     authTab === "register"
-                      ? "bg-white text-[#141414] shadow-xs"
-                      : "text-[#57585A]"
+                      ? "bg-white text-[#172522] shadow-xs"
+                      : "text-[#53615D] hover:text-[#172522]"
                   }`}
                 >
                   Register
@@ -381,119 +481,241 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
             <div className="p-5 space-y-4">
               {authTab === "register" ? (
-                <form onSubmit={handleRegister} className="space-y-3 text-xs">
-                  <div className="p-2.5 rounded-lg bg-[#F5F6F8] text-[#57585A]">
-                    No SMS OTP or Aadhaar needed — verify your{" "}
-                    <strong className="text-[#141414]">email with a 6-digit code</strong>{" "}
-                    on the next step to unlock posting &amp; chat.
+                <form onSubmit={handleRegister} noValidate className="space-y-3.5 text-[13px]">
+                  <div className="p-3 rounded-[10px] bg-[#E9F1EE] border border-[#124B43]/15 text-[#124B43] text-[12px] flex items-start gap-2 leading-relaxed">
+                    <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      We&apos;ll send a <strong>6-digit verification code</strong> to your
+                      email on the next step to unlock posting and chat.
+                    </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">Full Name *</span>
-                      <input
-                        required
-                        value={regName}
-                        onChange={(e) => setRegName(e.target.value)}
-                        placeholder="Priya Gupta"
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
-                      />
-                    </label>
-                    <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">Username *</span>
-                      <input
-                        required
-                        value={regUsername}
-                        onChange={(e) => setRegUsername(e.target.value.toLowerCase())}
-                        placeholder="priya.noida"
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
-                      />
-                    </label>
-                  </div>
+                  {/* Full Name */}
+                  <label className="space-y-1 block">
+                    <span className="font-semibold text-[#172522]">
+                      Full Name <span className="text-rose-600">*</span>
+                    </span>
+                    <input
+                      required
+                      autoComplete="name"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      onBlur={() => setRegTouched((t) => ({ ...t, name: true }))}
+                      placeholder="Priya Gupta"
+                      aria-invalid={Boolean((regTouched.name || regSubmitted) && nameError)}
+                      className={`input-field ${
+                        (regTouched.name || regSubmitted) && nameError
+                          ? "border-rose-400 focus:border-rose-500"
+                          : ""
+                      }`}
+                    />
+                    {(regTouched.name || regSubmitted) && nameError && (
+                      <p className="text-[11px] font-medium text-rose-600">{nameError}</p>
+                    )}
+                  </label>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">
-                        Mobile Number (no SMS OTP) *
-                      </span>
-                      <input
-                        required
-                        value={regPhone}
-                        onChange={(e) => setRegPhone(e.target.value)}
-                        placeholder="10-digit number"
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
-                      />
-                    </label>
-                    <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">City *</span>
-                      <select
-                        value={regCity}
-                        onChange={(e) => setRegCity(e.target.value)}
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] bg-white focus:outline-none focus:border-[#124B43]"
-                      >
-                        {INDIA_CITIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
+                  {/* City */}
+                  <label className="space-y-1 block">
+                    <span className="font-semibold text-[#172522]">
+                      City <span className="text-rose-600">*</span>
+                    </span>
+                    <select
+                      required
+                      value={regCity}
+                      onChange={(e) => setRegCity(e.target.value)}
+                      onBlur={() => setRegTouched((t) => ({ ...t, city: true }))}
+                      className="input-field bg-white"
+                    >
+                      {INDIA_CITIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    {(regTouched.city || regSubmitted) && cityError && (
+                      <p className="text-[11px] font-medium text-rose-600">{cityError}</p>
+                    )}
+                  </label>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">Email *</span>
-                      <input
-                        required
-                        type="email"
-                        value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
-                        placeholder="priya@example.com"
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
-                      />
+                  {/* Email */}
+                  <label className="space-y-1 block">
+                    <span className="font-semibold text-[#172522]">
+                      Email Address <span className="text-rose-600">*</span>
+                    </span>
+                    <input
+                      required
+                      type="email"
+                      autoComplete="email"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      onBlur={() => setRegTouched((t) => ({ ...t, email: true }))}
+                      placeholder="priya@example.com"
+                      aria-invalid={Boolean((regTouched.email || regSubmitted) && emailError)}
+                      className={`input-field ${
+                        (regTouched.email || regSubmitted) && emailError
+                          ? "border-rose-400 focus:border-rose-500"
+                          : ""
+                      }`}
+                    />
+                    {(regTouched.email || regSubmitted) && emailError && (
+                      <p className="text-[11px] font-medium text-rose-600">{emailError}</p>
+                    )}
+                  </label>
+
+                  {/* Password with Visibility Toggle & Strength Meter */}
+                  <div className="space-y-1.5">
+                    <label htmlFor="reg-password" className="font-semibold text-[#172522] block">
+                      Password <span className="text-rose-600">*</span>
                     </label>
-                    <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">Password *</span>
+                    <div className="relative">
                       <input
+                        id="reg-password"
                         required
-                        type="password"
+                        type={showRegPw ? "text" : "password"}
+                        autoComplete="new-password"
                         minLength={8}
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
+                        onBlur={() => setRegTouched((t) => ({ ...t, password: true }))}
                         placeholder="Min 8 chars, letter + number"
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
+                        aria-invalid={Boolean(
+                          (regTouched.password || regSubmitted) && passwordError
+                        )}
+                        className={`input-field pr-10 ${
+                          (regTouched.password || regSubmitted) && passwordError
+                            ? "border-rose-400 focus:border-rose-500"
+                            : ""
+                        }`}
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowRegPw((v) => !v)}
+                        aria-label={showRegPw ? "Hide password" : "Show password"}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#53615D] hover:text-[#172522]"
+                      >
+                        {showRegPw ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+
+                    {regPassword.length > 0 && (
+                      <div className="space-y-1.5 pt-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <div className="grid grid-cols-4 gap-1 flex-1">
+                            {[1, 2, 3, 4].map((lvl) => (
+                              <div
+                                key={lvl}
+                                className={`h-1.5 rounded-full transition-colors ${
+                                  pwStrength.score >= lvl
+                                    ? pwStrength.barColor
+                                    : "bg-[#E3E7DF]"
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <span
+                            className={`text-[11px] font-semibold w-11 text-right ${pwStrength.textColor}`}
+                          >
+                            {pwStrength.label}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                          {[
+                            { ok: pwStrength.hasLen, text: "8+ characters" },
+                            { ok: pwStrength.hasLetter, text: "Letter" },
+                            { ok: pwStrength.hasNumber, text: "Number" },
+                          ].map((rule) => (
+                            <span
+                              key={rule.text}
+                              className={`inline-flex items-center gap-1 ${
+                                rule.ok
+                                  ? "text-[#124B43] font-medium"
+                                  : "text-[#667570]"
+                              }`}
+                            >
+                              <Check
+                                className={`w-3 h-3 ${
+                                  rule.ok ? "opacity-100" : "opacity-30"
+                                }`}
+                              />
+                              {rule.text}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {(regTouched.password || regSubmitted) && passwordError && (
+                      <p className="text-[11px] font-medium text-rose-600">{passwordError}</p>
+                    )}
+                  </div>
+
+                  {/* Mandatory Eligibility & Policy Declarations */}
+                  <div className="space-y-2 pt-1 text-[12px]">
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-[10px] bg-[#E9F1EE]/75 border border-[#124B43]/15 text-[#124B43] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={regEndUser}
+                        onChange={(e) => setRegEndUser(e.target.checked)}
+                        className="mt-0.5 accent-[#124B43]"
+                      />
+                      <span>
+                        I confirm I am an <strong>individual end-user</strong>, not a
+                        dealer, shop, or broker.
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-[10px] bg-[#F7F8F4] border border-[#E3E7DF] text-[#172522] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={regAgeConfirmed}
+                        onChange={(e) => setRegAgeConfirmed(e.target.checked)}
+                        className="mt-0.5 accent-[#124B43]"
+                      />
+                      <span>
+                        I confirm I am <strong>18 years or older</strong>.
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-[10px] bg-white border border-[#E3E7DF] text-[#4B5C57] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={regPoliciesAccepted}
+                        onChange={(e) => setRegPoliciesAccepted(e.target.checked)}
+                        className="mt-0.5 accent-[#124B43]"
+                      />
+                      <span>
+                        I agree to Nivaar&apos;s{" "}
+                        <a
+                          href="/terms"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-[#124B43] underline underline-offset-2"
+                        >
+                          Terms of Service
+                        </a>{" "}
+                        and{" "}
+                        <a
+                          href="/privacy"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-[#124B43] underline underline-offset-2"
+                        >
+                          Privacy Policy
+                        </a>
+                        .
+                      </span>
                     </label>
                   </div>
 
-                  <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#E9F1EE] text-[#124B43] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={regEndUser}
-                      onChange={(e) => setRegEndUser(e.target.checked)}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      I confirm I am an <strong>individual end-user</strong>, not a
-                      dealer, shop, or broker.
-                    </span>
-                  </label>
-
-                  <label className="flex items-start gap-2 p-2.5 rounded-lg border border-[#E3E7DF] bg-[#F7F8F4] text-[#172522] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={regAgeConfirmed}
-                      onChange={(e) => setRegAgeConfirmed(e.target.checked)}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      I confirm I am <strong>18 years or older</strong> and will meet
-                      only at safe public exchange zones.
-                    </span>
-                  </label>
-
                   {authError && (
-                    <p className="text-xs font-medium text-rose-600 bg-rose-50 px-3 py-2 rounded-md">
+                    <p
+                      role="alert"
+                      className="text-[12px] font-medium text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-[10px]"
+                    >
                       {authError}
                     </p>
                   )}
@@ -501,14 +723,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full brand-btn py-2.5 rounded-md text-xs font-bold"
+                    className="w-full brand-btn py-2.5 rounded-[10px] text-[14px] font-semibold"
                   >
                     {submitting
                       ? "Creating account..."
                       : "Create Account & Verify Email →"}
                   </button>
 
-                  <p className="text-center text-[#73767C]">
+                  <p className="text-center text-[12px] text-[#53615D]">
                     Already have an account?{" "}
                     <button
                       type="button"
@@ -516,7 +738,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                         setAuthTab("login");
                         setAuthError("");
                       }}
-                      className="font-bold text-[#008F6F] hover:underline"
+                      className="font-semibold text-[#124B43] hover:underline"
                     >
                       Log in
                     </button>
@@ -524,30 +746,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 </form>
               ) : (
                 <>
-                  <form onSubmit={handlePasswordLogin} className="space-y-3 text-xs">
+                  <form onSubmit={handlePasswordLogin} className="space-y-3 text-[13px]">
                     <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">
-                        Username, Email, or Mobile
+                      <span className="font-semibold text-[#172522]">
+                        Email address
                       </span>
                       <input
                         required
+                        autoComplete="username"
                         value={identifier}
                         onChange={(e) => setIdentifier(e.target.value)}
-                        placeholder="e.g. priya.noida"
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
+                        placeholder="you@example.com"
+                        className="input-field"
                       />
+                      <span className="text-[11px] text-[#667570]">
+                        Existing accounts can also sign in with username or mobile.
+                      </span>
                     </label>
-                    <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">Password</span>
-                      <input
-                        required
-                        type="password"
-                        value={loginPassword}
-                        onChange={(e) => setLoginPassword(e.target.value)}
-                        placeholder="Enter password"
-                        className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] focus:outline-none focus:border-[#008F6F]"
-                      />
-                    </label>
+                    <div className="space-y-1">
+                      <label htmlFor="login-password" className="font-semibold text-[#172522] block">
+                        Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="login-password"
+                          required
+                          autoComplete="current-password"
+                          type={showLoginPw ? "text" : "password"}
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                          placeholder="Enter password"
+                          className="input-field pr-10"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowLoginPw((v) => !v)}
+                          aria-label={showLoginPw ? "Hide password" : "Show password"}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#53615D] hover:text-[#172522]"
+                        >
+                          {showLoginPw ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
                     <div className="flex items-center justify-between text-[12px]">
                       <button
                         type="button"
@@ -566,7 +810,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                       </button>
                     </div>
                     {authError && !forgotOpen && (
-                      <p className="text-xs font-medium text-rose-600 bg-rose-50 px-3 py-2 rounded-md">
+                      <p
+                        role="alert"
+                        className="text-[12px] font-medium text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-[10px]"
+                      >
                         {authError}
                       </p>
                     )}
@@ -574,7 +821,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                       <button
                         type="submit"
                         disabled={submitting}
-                        className="w-full brand-btn py-2.5 rounded-md text-xs font-bold"
+                        className="w-full brand-btn py-2.5 rounded-[10px] text-[14px] font-semibold"
                       >
                         {submitting ? "Signing in..." : "Log in"}
                       </button>
@@ -582,14 +829,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   </form>
 
                   {forgotOpen && (
-                    <div className="p-3.5 rounded-lg bg-[#F7F8F4] border border-[#E3E7DF] space-y-3 text-xs">
-                      <div className="font-bold text-[#172522]">
+                    <div className="p-3.5 rounded-[12px] bg-[#F7F8F4] border border-[#E3E7DF] space-y-3 text-[12px]">
+                      <div className="font-semibold text-[#172522]">
                         Reset password via Email OTP
                       </div>
 
                       <form onSubmit={handleSendResetCode} className="space-y-2.5">
                         <label className="space-y-1 block">
-                          <span className="font-semibold text-[#2C2C2D]">
+                          <span className="font-semibold text-[#172522]">
                             Registered Email *
                           </span>
                           <input
@@ -604,13 +851,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                               }
                             }}
                             placeholder="you@example.com"
-                            className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] bg-white focus:outline-none focus:border-[#124B43]"
+                            className="input-field bg-white"
                           />
                         </label>
                         <button
                           type="submit"
                           disabled={submitting || resetCooldown > 0}
-                          className="w-full brand-outline py-2 rounded-md text-xs font-semibold"
+                          className="w-full brand-outline py-2 rounded-[10px] text-[12px] font-semibold"
                         >
                           {submitting && !resetSent
                             ? "Sending code..."
@@ -623,13 +870,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                       </form>
 
                       {resetNotice && (
-                        <p className="text-[11px] text-[#124B43] bg-[#E9F1EE] px-2.5 py-2 rounded-md">
+                        <p className="text-[11px] text-[#124B43] bg-[#E9F1EE] px-2.5 py-2 rounded-[8px]">
                           {resetNotice}
                         </p>
                       )}
 
                       {resetDemoCode && (
-                        <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-2 rounded-md">
+                        <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-2 rounded-[8px]">
                           Simulated reset code (demo/dev only):{" "}
                           <strong className="font-mono tracking-widest">
                             {resetDemoCode}
@@ -643,7 +890,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                           className="space-y-2.5 pt-2 border-t border-[#E3E7DF]"
                         >
                           <label className="space-y-1 block">
-                            <span className="font-semibold text-[#2C2C2D]">
+                            <span className="font-semibold text-[#172522]">
                               6-digit Reset Code *
                             </span>
                             <input
@@ -657,27 +904,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                                 setResetCode(e.target.value.replace(/\D/g, ""))
                               }
                               placeholder="••••••"
-                              className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] bg-white font-mono text-center tracking-[0.4em] focus:outline-none focus:border-[#124B43]"
+                              className="input-field bg-white font-mono text-center tracking-[0.4em]"
                             />
                           </label>
-                          <label className="space-y-1 block">
-                            <span className="font-semibold text-[#2C2C2D]">
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="reset-new-password"
+                              className="font-semibold text-[#172522] block"
+                            >
                               New Password *
-                            </span>
-                            <input
-                              type="password"
-                              required
-                              minLength={8}
-                              value={resetNewPassword}
-                              onChange={(e) => setResetNewPassword(e.target.value)}
-                              placeholder="Min 8 chars, letter + number"
-                              className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] bg-white focus:outline-none focus:border-[#124B43]"
-                            />
-                          </label>
+                            </label>
+                            <div className="relative">
+                              <input
+                                id="reset-new-password"
+                                type={showResetPw ? "text" : "password"}
+                                required
+                                minLength={8}
+                                value={resetNewPassword}
+                                onChange={(e) => setResetNewPassword(e.target.value)}
+                                placeholder="Min 8 chars, letter + number"
+                                className="input-field bg-white pr-10"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowResetPw((v) => !v)}
+                                aria-label={showResetPw ? "Hide password" : "Show password"}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#53615D] hover:text-[#172522]"
+                              >
+                                {showResetPw ? (
+                                  <EyeOff className="w-4 h-4" />
+                                ) : (
+                                  <Eye className="w-4 h-4" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
                           <button
                             type="submit"
                             disabled={submitting || resetCode.length !== 6}
-                            className="w-full brand-btn py-2.5 rounded-md text-xs font-bold"
+                            className="w-full brand-btn py-2.5 rounded-[10px] text-[13px] font-semibold"
                           >
                             {submitting ? "Updating..." : "Update Password"}
                           </button>
@@ -685,7 +950,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                       )}
 
                       {authError && (
-                        <p className="text-xs font-medium text-rose-600 bg-rose-50 px-3 py-2 rounded-md">
+                        <p
+                          role="alert"
+                          className="text-[12px] font-medium text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-[10px]"
+                        >
                           {authError}
                         </p>
                       )}
@@ -694,10 +962,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
                   {DEMO_AUTH_ENABLED && (
                     <>
-                      <div className="flex items-center gap-3 text-xs text-[#73767C] pt-1">
-                        <div className="h-px flex-1 bg-[#F0F1F1]" />
+                      <div className="flex items-center gap-3 text-[11px] text-[#667570] pt-1">
+                        <div className="h-px flex-1 bg-[#E3E7DF]" />
                         <span>QUICK DEMO ACCOUNTS</span>
-                        <div className="h-px flex-1 bg-[#F0F1F1]" />
+                        <div className="h-px flex-1 bg-[#E3E7DF]" />
                       </div>
 
                       <div className="space-y-1.5">
@@ -706,17 +974,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                             key={acc.username}
                             disabled={submitting}
                             onClick={() => loginDemo(acc.username)}
-                            className="w-full px-3.5 py-2 rounded-lg border border-[#E5E7EB] hover:border-[#008F6F] hover:bg-[#EAF8F4]/60 text-left text-xs font-semibold text-[#141414] transition flex items-center justify-between"
+                            className="w-full px-3.5 py-2 rounded-[10px] border border-[#E3E7DF] hover:border-[#124B43] hover:bg-[#E9F1EE]/60 text-left text-[12px] font-semibold text-[#172522] transition flex items-center justify-between"
                           >
                             <span>{acc.label}</span>
-                            <span className="text-[#008F6F]">→</span>
+                            <span className="text-[#124B43]">→</span>
                           </button>
                         ))}
                       </div>
                     </>
                   )}
 
-                  <p className="text-center text-xs text-[#73767C]">
+                  <p className="text-center text-[12px] text-[#53615D]">
                     New to Nivaar?{" "}
                     <button
                       type="button"
@@ -724,9 +992,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                         setAuthTab("register");
                         setAuthError("");
                       }}
-                      className="font-bold text-[#008F6F] hover:underline"
+                      className="font-semibold text-[#124B43] hover:underline"
                     >
-                      Register as an end-user
+                      Create an account
                     </button>
                   </p>
                 </>

@@ -776,8 +776,9 @@ export function ListingDetailClient({
             <div className="pt-3 border-t border-[#EFF2EB] text-[12px] text-[#53615D] flex items-start gap-2 leading-relaxed">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#124B43]" />
               <span>
-                Test screen, ports, battery &amp; serial in person before paying. Never
-                scan QR codes or send advance tokens.
+                Meet at CCTV-covered public exchange zones (Metro/Malls). Test screen,
+                ports, battery &amp; serial in person before paying — never scan QR codes
+                or send advance tokens.
               </span>
             </div>
           </div>

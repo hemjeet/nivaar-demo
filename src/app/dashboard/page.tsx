@@ -148,7 +148,8 @@ function DashboardContent() {
               )}
             </div>
             <div className="text-xs text-[#57585A]">
-              @{user.username} · {user.city} · End-User Account
+              {user.city} · End-User Account
+              {user.email ? ` · ${user.email}` : ""}
               {user.isAdmin ? " · Admin Moderator" : ""}
             </div>
           </div>

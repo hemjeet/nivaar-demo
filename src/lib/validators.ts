@@ -109,26 +109,38 @@ export const otpLoginSchema = z.object({
 });
 
 export const registerSchema = z.object({
-  name: z.string().trim().min(2, "Full name is required").max(60),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Full name must be at least 2 characters")
+    .max(60, "Full name is too long"),
   username: z
     .string()
     .trim()
     .toLowerCase()
-    .regex(/^[a-z0-9._]{3,24}$/, "Username: 3–24 chars (letters, numbers, . or _)"),
+    .regex(/^[a-z0-9._]{3,24}$/, "Username: 3–24 chars (letters, numbers, . or _)")
+    .optional()
+    .or(z.literal("")),
   phone: z
     .string()
     .trim()
-    .regex(/^\+?[0-9]{10,13}$/, "Enter a valid 10-digit Indian mobile number"),
+    .regex(/^\+?[0-9]{10,13}$/, "Enter a valid 10-digit Indian mobile number")
+    .optional()
+    .or(z.literal("")),
   email: z
     .string()
     .trim()
     .min(1, "Email address is required for verification")
-    .email("Enter a valid email address"),
+    .email("Enter a valid email address")
+    .max(120, "Email address is too long"),
   password: z
     .string()
     .min(8, "Password must be at least 8 characters")
-    .max(72)
-    .regex(/^(?=.*[A-Za-z])(?=.*\d).+$/, "Password must include at least one letter and one number"),
+    .max(72, "Password is too long")
+    .regex(
+      /^(?=.*[A-Za-z])(?=.*\d).+$/,
+      "Password must include at least one letter and one number"
+    ),
   city: cityField,
   endUserOnly: z.literal(true, {
     errorMap: () => ({
@@ -137,7 +149,17 @@ export const registerSchema = z.object({
   }),
   ageConfirmed: z.literal(true, {
     errorMap: () => ({
-      message: "You must be 18 or older to create a Nivaar account and meet for exchanges.",
+      message: "You must be 18 or older to create a Nivaar Marketplace account.",
+    }),
+  }),
+  termsAccepted: z.literal(true, {
+    errorMap: () => ({
+      message: "Please accept the Terms of Service to create your account.",
+    }),
+  }),
+  privacyAccepted: z.literal(true, {
+    errorMap: () => ({
+      message: "Please accept the Privacy Policy to create your account.",
     }),
   }),
 });

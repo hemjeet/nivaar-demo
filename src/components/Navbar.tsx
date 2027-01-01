@@ -83,7 +83,7 @@ export function Navbar() {
               <span className="w-7 h-7 rounded-full bg-[#124B43] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                 {user.avatarInitials}
               </span>
-              <span className="max-w-[96px] truncate">{user.username}</span>
+              <span className="max-w-[96px] truncate">{user.name.split(" ")[0]}</span>
               {user.emailVerified && (
                 <MailCheck
                   className="w-4 h-4 text-[#124B43] shrink-0"

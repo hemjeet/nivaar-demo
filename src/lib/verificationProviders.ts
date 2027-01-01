@@ -52,8 +52,8 @@ export function getVerificationTiers(): VerificationTierConfig[] {
       status: hasDigilocker ? "active" : "planned",
       requiredForMvp: false,
       summary:
-        "Optional future trust badge via authorized DigiLocker consent. Not required during MVP and disabled in the public demo.",
-      badgeLabel: "ID Verified",
+        "Optional future trust tier via authorized DigiLocker consent. Not required during MVP and disabled in the public demo.",
+      badgeLabel: "Planned",
     },
   ];
 }
