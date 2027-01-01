@@ -17,6 +17,15 @@ export async function POST(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "Please sign in to upload photos" }, { status: 401 });
   }
+  if (!user.emailVerified) {
+    return NextResponse.json(
+      {
+        error: "Verify your email address before uploading listing photos or documents.",
+        code: "EMAIL_VERIFICATION_REQUIRED",
+      },
+      { status: 403 }
+    );
+  }
 
   const rl = await checkRateLimit(`upload:${user.id}`, 20, 600);
   if (!rl.allowed) {

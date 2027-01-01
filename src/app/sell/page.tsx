@@ -45,7 +45,7 @@ const STEPS = [
 
 export default function SellPage() {
   const router = useRouter();
-  const { user, openAuthModal, showToast } = useApp();
+  const { user, authLoading, openAuthModal, showToast } = useApp();
 
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
@@ -403,37 +403,75 @@ export default function SellPage() {
         )}
       </div>
 
-      {/* Verification Gate */}
-      {!user ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-amber-900">
-          <span>
-            <strong>Email-verified sellers only:</strong> Log in and verify your email
-            with a 6-digit code before publishing a listing.
-          </span>
-          <button
-            type="button"
-            onClick={() => openAuthModal("login")}
-            className="brand-btn px-4 py-2 rounded-[10px] text-[13px]"
-          >
-            Log in
-          </button>
+      {/* Hard Verification Gate — do not render listing wizard until signed in & email-verified */}
+      {authLoading ? (
+        <div className="card-surface p-8 text-center text-[13px] text-[#53615D]">
+          Checking account verification status...
+        </div>
+      ) : !user ? (
+        <div className="card-surface p-8 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-[#E9F1EE] text-[#124B43] flex items-center justify-center mx-auto">
+            <MailCheck className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="font-heading text-xl font-bold text-[#172522]">
+              Sign in &amp; verify your email to sell
+            </h2>
+            <p className="text-[13px] text-[#53615D] max-w-md mx-auto leading-relaxed">
+              Only email-verified individual owners can post listings on Nivaar. Log in
+              or create an account to get started.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => openAuthModal("login")}
+              className="brand-btn px-5 py-2.5 rounded-[10px] text-[14px]"
+            >
+              Log in
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuthModal("register")}
+              className="brand-outline px-5 py-2.5 rounded-[10px] text-[14px]"
+            >
+              Register
+            </button>
+          </div>
         </div>
       ) : !user.emailVerified ? (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-amber-900">
-          <span>
-            <strong>Email Verification Required:</strong> Verify your email once via
-            6-digit OTP to keep Nivaar free from dealers and spam.
-          </span>
-          <Link
-            href="/verify"
-            className="brand-btn px-4 py-2 rounded-[10px] text-[13px] shrink-0"
-          >
-            Verify Email Now →
-          </Link>
+        <div className="card-surface p-8 text-center space-y-4 border-amber-200 bg-amber-50/40">
+          <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto">
+            <MailCheck className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="font-heading text-xl font-bold text-[#172522]">
+              Verify your email before posting
+            </h2>
+            <p className="text-[13px] text-[#4B5C57] max-w-md mx-auto leading-relaxed">
+              Your account (<strong>{user.email || user.username}</strong>) is not
+              email-verified yet. Complete a quick 6-digit email OTP check to unlock
+              listing creation and protect Nivaar from spam.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+            <Link
+              href="/verify"
+              className="brand-btn px-6 py-2.5 rounded-[10px] text-[14px]"
+            >
+              Verify Email Now →
+            </Link>
+            <Link
+              href="/"
+              className="brand-outline px-5 py-2.5 rounded-[10px] text-[14px]"
+            >
+              Back to Marketplace
+            </Link>
+          </div>
         </div>
-      ) : null}
-
-      {/* 7-Stage Progress Bar */}
+      ) : (
+        <>
+          {/* 7-Stage Progress Bar */}
       <div className="space-y-3">
         <div className="flex items-center justify-between text-[13px]">
           <span className="font-semibold text-[#172522]">
@@ -1304,6 +1342,8 @@ export default function SellPage() {
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }
