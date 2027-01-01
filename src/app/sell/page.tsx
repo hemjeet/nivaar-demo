@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  BadgeCheck,
   Camera,
   CheckCircle2,
   FileText,
@@ -397,18 +396,10 @@ export default function SellPage() {
           </p>
         </div>
         {user?.emailVerified && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold brand-pill">
-              <MailCheck className="w-4 h-4" />
-              Email Verified
-            </span>
-            {user.aadhaarVerified && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#E9F1EE] border border-[#124B43]/25 text-[#124B43]">
-                <BadgeCheck className="w-4 h-4" />
-                ID Verified
-              </span>
-            )}
-          </div>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold brand-pill">
+            <MailCheck className="w-4 h-4" />
+            Email Verified
+          </span>
         )}
       </div>
 

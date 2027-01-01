@@ -210,12 +210,6 @@ function VerifyContent() {
             <strong>{user.email || "Your email"}</strong> is confirmed. Posting
             (up to 3 active gadgets) and buyer/seller messaging are unlocked.
           </p>
-          {user.aadhaarVerified && (
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-white text-[#124B43] border border-[#124B43]/20">
-              <BadgeCheck className="w-3.5 h-3.5" />
-              ID Verified (Optional legacy/demo badge)
-            </div>
-          )}
           <div className="flex justify-center gap-2 pt-2">
             <Link
               href="/sell"

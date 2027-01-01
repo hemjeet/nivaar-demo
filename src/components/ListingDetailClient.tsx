@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  BadgeCheck,
   Camera,
   CheckCircle2,
   ChevronLeft,
@@ -523,11 +522,6 @@ export function ListingDetailClient({
                   government ID verification.
                 </div>
                 <div>
-                  <strong>ID Verified (Optional):</strong> Seller completed optional
-                  identity onboarding. Personal ID numbers and documents are never
-                  displayed publicly.
-                </div>
-                <div>
                   <strong>Invoice Declared:</strong> Seller indicated an original
                   purchase invoice exists. Inspect the matching invoice during your
                   in-person meetup before paying.
@@ -698,7 +692,7 @@ export function ListingDetailClient({
               </p>
             </div>
 
-            {/* Accurate Verification Chips (Email vs Optional ID) */}
+            {/* Accurate Verification Chips (Email Verified only for MVP) */}
             <div className="flex flex-wrap gap-1.5 text-[12px] font-medium">
               {listing.seller.emailVerified && (
                 <span
@@ -707,12 +701,6 @@ export function ListingDetailClient({
                 >
                   <MailCheck className="w-3.5 h-3.5" />
                   Email Verified
-                </span>
-              )}
-              {listing.seller.aadhaarVerified && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E9F1EE] border border-[#124B43]/25 text-[#124B43]">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  ID Verified
                 </span>
               )}
               {listing.endUserDeclared && (
@@ -799,19 +787,11 @@ export function ListingDetailClient({
                       aria-label="Email Verified"
                     />
                   )}
-                  {listing.seller.aadhaarVerified && (
-                    <BadgeCheck
-                      className="w-4 h-4 text-[#124B43] shrink-0"
-                      aria-label="ID Verified (Optional)"
-                    />
-                  )}
                 </div>
                 <div className="text-[12px] text-[#53615D]">
-                  {listing.seller.emailVerified && listing.seller.aadhaarVerified
-                    ? "Email Verified · ID Verified (Optional)"
-                    : listing.seller.emailVerified
-                      ? "Email Verified · Govt. ID not required"
-                      : "Email Verification Pending"}
+                  {listing.seller.emailVerified
+                    ? "Email Verified"
+                    : "Email Verification Pending"}
                 </div>
               </div>
             </div>

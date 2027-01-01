@@ -1,15 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {
-  BadgeCheck,
-  Camera,
-  FileText,
-  Heart,
-  MailCheck,
-  MapPin,
-  Zap,
-} from "lucide-react";
+import { Camera, FileText, Heart, MailCheck, MapPin, Zap } from "lucide-react";
 import {
   formatExactTimestamp,
   formatINR,
@@ -134,7 +126,7 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
           {keySpec || `${listing.brand} · ${listing.purchaseYear}`}
         </p>
 
-        {/* 6. Essential Verification Badges (clearly separating Email vs Government ID) */}
+        {/* 6. Essential Verification Badges (Email Verified only for MVP) */}
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {listing.seller.emailVerified && (
             <span
@@ -143,15 +135,6 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
             >
               <MailCheck className="w-3.5 h-3.5 shrink-0" />
               Email Verified
-            </span>
-          )}
-          {listing.seller.aadhaarVerified && (
-            <span
-              className="inline-flex items-center gap-1 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#E9F1EE] border border-[#124B43]/25 text-[#124B43]"
-              title="Optional government ID verification completed — documents are never shown publicly"
-            >
-              <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
-              ID Verified
             </span>
           )}
           {listing.billAvailable && (
