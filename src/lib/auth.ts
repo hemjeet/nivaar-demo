@@ -61,6 +61,8 @@ export const authUserSelect = {
   city: true,
   avatarInitials: true,
   phoneVerified: true,
+  emailVerified: true,
+  emailVerifiedAt: true,
   idVerified: true,
   aadhaarVerified: true,
   aadhaarVerifiedAt: true,

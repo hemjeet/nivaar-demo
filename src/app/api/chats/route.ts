@@ -33,6 +33,7 @@ export async function GET() {
           name: true,
           username: true,
           avatarInitials: true,
+          emailVerified: true,
           idVerified: true,
           aadhaarVerified: true,
           responseRate: true,
@@ -44,6 +45,7 @@ export async function GET() {
           name: true,
           username: true,
           avatarInitials: true,
+          emailVerified: true,
           idVerified: true,
           aadhaarVerified: true,
           responseRate: true,
@@ -91,11 +93,11 @@ export async function POST(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "Please sign in to chat with the seller" }, { status: 401 });
   }
-  if (!user.aadhaarVerified) {
+  if (!user.emailVerified) {
     return NextResponse.json(
       {
-        error: "Complete Aadhaar verification first to message sellers & keep chats spam-free.",
-        code: "AADHAAR_REQUIRED",
+        error: "Verify your email address first to message sellers & keep chats spam-free.",
+        code: "EMAIL_VERIFICATION_REQUIRED",
       },
       { status: 403 }
     );

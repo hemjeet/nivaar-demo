@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
 
   const d = parsed.data;
   const normalizedPhone = d.phone.replace(/\D/g, "").slice(-10);
-  const cleanEmail = d.email ? d.email.toLowerCase() : null;
+  const cleanEmail = d.email.trim().toLowerCase();
 
   const existing = await prisma.user.findFirst({
     where: {
@@ -55,7 +55,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Phone + identity are verified together in one step via Aadhaar OKYC on /verify
+  // Email-first MVP verification: users verify their email via 6-digit OTP on /verify.
+  // Phone (MSG91) and Government ID (DigiLocker) remain optional future verification tiers.
   const user = await prisma.user.create({
     data: {
       name: d.name,
@@ -65,6 +66,7 @@ export async function POST(req: NextRequest) {
       passwordHash: hashPassword(d.password),
       city: d.city,
       avatarInitials: getInitials(d.name),
+      emailVerified: false,
       phoneVerified: false,
       idVerified: false,
       aadhaarVerified: false,

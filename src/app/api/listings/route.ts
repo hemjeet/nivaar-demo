@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
   const bill = searchParams.get("bill") === "true";
   const warranty = searchParams.get("warranty") === "true";
   const verified = searchParams.get("verified") === "true";
+  const emailVerifiedOnly = searchParams.get("emailVerified") === "true";
   const aadhaarOnly = searchParams.get("aadhaar") === "true";
   const freshOnly = searchParams.get("fresh") === "true";
   const minPriceRaw = searchParams.get("minPrice");
@@ -52,10 +53,10 @@ export async function GET(req: NextRequest) {
     if (!user) return NextResponse.json({ listings: [] });
     where.sellerId = user.id;
   } else {
-    // Marketplace feed shows ONLY approved, non-sold listings from verified sellers
+    // Marketplace feed shows ONLY approved, non-sold listings from email-verified sellers
     where.status = { not: "SOLD" };
     where.approvalStatus = "APPROVED";
-    where.seller = { ...(where.seller || {}), aadhaarVerified: true };
+    where.seller = { ...(where.seller || {}), emailVerified: true };
   }
 
   if (savedOnly) {
@@ -72,6 +73,7 @@ export async function GET(req: NextRequest) {
   if (bill) where.billAvailable = true;
   if (warranty) where.warrantyActive = true;
   if (verified) where.seller = { ...(where.seller || {}), idVerified: true };
+  if (emailVerifiedOnly) where.seller = { ...(where.seller || {}), emailVerified: true };
   if (aadhaarOnly) where.seller = { ...(where.seller || {}), aadhaarVerified: true };
   if (freshOnly) {
     where.createdAt = { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
@@ -206,13 +208,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Objective #2: Verified users only (Aadhaar verified required before posting)
-  if (!user.aadhaarVerified) {
+  // MVP Gate: Email OTP verification required before posting (ID verification optional/planned)
+  if (!user.emailVerified) {
     return NextResponse.json(
       {
         error:
-          "Aadhaar verification is required before posting to keep Nivaar spam-free and end-user only.",
-        code: "AADHAAR_REQUIRED",
+          "Email verification is required before posting to keep Nivaar spam-free and end-user only.",
+        code: "EMAIL_VERIFICATION_REQUIRED",
       },
       { status: 403 }
     );

@@ -108,9 +108,8 @@ export const registerSchema = z.object({
   email: z
     .string()
     .trim()
-    .email("Enter a valid email address")
-    .optional()
-    .or(z.literal("")),
+    .min(1, "Email address is required for verification")
+    .email("Enter a valid email address"),
   password: z
     .string()
     .min(8, "Password must be at least 8 characters")
@@ -132,6 +131,28 @@ export const registerSchema = z.object({
 export const passwordLoginSchema = z.object({
   identifier: z.string().trim().min(2, "Enter your email, username, or phone"),
   password: z.string().min(1, "Enter your password"),
+});
+
+export const sendEmailOtpSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email address is required")
+    .email("Enter a valid email address")
+    .max(120),
+});
+
+export const verifyEmailOtpSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email address is required")
+    .email("Enter a valid email address")
+    .max(120),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit numeric verification code"),
 });
 
 export const aadhaarVerifySchema = z.object({

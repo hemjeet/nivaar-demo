@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   FileText,
   LocateFixed,
+  MailCheck,
   MapPin,
   ShieldCheck,
   Trash2,
@@ -289,7 +290,7 @@ export default function SellPage() {
       openAuthModal("login");
       return;
     }
-    if (!user.aadhaarVerified) {
+    if (!user.emailVerified) {
       router.push("/verify");
       return;
     }
@@ -395,11 +396,19 @@ export default function SellPage() {
             Individual owners only · No listing fees · Max 3 active posts per account.
           </p>
         </div>
-        {user?.aadhaarVerified && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold brand-pill">
-            <BadgeCheck className="w-4 h-4" />
-            ID Verified
-          </span>
+        {user?.emailVerified && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold brand-pill">
+              <MailCheck className="w-4 h-4" />
+              Email Verified
+            </span>
+            {user.aadhaarVerified && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#E9F1EE] border border-[#124B43]/25 text-[#124B43]">
+                <BadgeCheck className="w-4 h-4" />
+                ID Verified
+              </span>
+            )}
+          </div>
         )}
       </div>
 
@@ -407,8 +416,8 @@ export default function SellPage() {
       {!user ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-amber-900">
           <span>
-            <strong>Verified sellers only:</strong> Log in and complete identity
-            verification before publishing a listing.
+            <strong>Email-verified sellers only:</strong> Log in and verify your email
+            with a 6-digit code before publishing a listing.
           </span>
           <button
             type="button"
@@ -418,17 +427,17 @@ export default function SellPage() {
             Log in
           </button>
         </div>
-      ) : !user.aadhaarVerified ? (
+      ) : !user.emailVerified ? (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-amber-900">
           <span>
-            <strong>Identity Verification Required:</strong> Complete verification
-            once to keep Nivaar free from dealers and spam.
+            <strong>Email Verification Required:</strong> Verify your email once via
+            6-digit OTP to keep Nivaar free from dealers and spam.
           </span>
           <Link
             href="/verify"
             className="brand-btn px-4 py-2 rounded-[10px] text-[13px] shrink-0"
           >
-            Verify Now →
+            Verify Email Now →
           </Link>
         </div>
       ) : null}

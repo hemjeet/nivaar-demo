@@ -59,7 +59,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [identifier, setIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
 
-  // Register tab state (No separate SMS OTP — single Aadhaar OKYC on /verify!)
+  // Register tab state (Email-first OTP verification on /verify)
   const [regName, setRegName] = useState("");
   const [regUsername, setRegUsername] = useState("");
   const [regPhone, setRegPhone] = useState("");
@@ -179,7 +179,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       setUser(data.user);
       setAuthOpen(false);
-      showToast("Account created! Verify Aadhaar once to unlock posting & chat.");
+      showToast("Account created! Verify your email to unlock posting & chat.");
       router.push("/verify");
     } finally {
       setSubmitting(false);
@@ -207,7 +207,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const data = await res.json();
         if (!res.ok) {
           showToast(data.error || "Could not open chat");
-          if (data.code === "AADHAAR_REQUIRED") {
+          if (
+            data.code === "EMAIL_VERIFICATION_REQUIRED" ||
+            data.code === "AADHAAR_REQUIRED"
+          ) {
             router.push("/verify");
           }
           return;
@@ -305,9 +308,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               {authTab === "register" ? (
                 <form onSubmit={handleRegister} className="space-y-3 text-xs">
                   <div className="p-2.5 rounded-lg bg-[#F5F6F8] text-[#57585A]">
-                    No separate SMS OTP needed — you&apos;ll verify once via{" "}
-                    <strong className="text-[#141414]">DigiLocker</strong> on the
-                    next step to unlock posting &amp; chat.
+                    No SMS OTP or Aadhaar needed — verify your{" "}
+                    <strong className="text-[#141414]">email with a 6-digit code</strong>{" "}
+                    on the next step to unlock posting &amp; chat.
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -336,7 +339,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <label className="space-y-1 block">
                       <span className="font-semibold text-[#2C2C2D]">
-                        Aadhaar-linked Mobile *
+                        Mobile Number (no SMS OTP) *
                       </span>
                       <input
                         required
@@ -364,8 +367,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <label className="space-y-1 block">
-                      <span className="font-semibold text-[#2C2C2D]">Email (optional)</span>
+                      <span className="font-semibold text-[#2C2C2D]">Email *</span>
                       <input
+                        required
                         type="email"
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
@@ -426,7 +430,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   >
                     {submitting
                       ? "Creating account..."
-                      : "Create Account & Verify Aadhaar →"}
+                      : "Create Account & Verify Email →"}
                   </button>
 
                   <p className="text-center text-[#73767C]">

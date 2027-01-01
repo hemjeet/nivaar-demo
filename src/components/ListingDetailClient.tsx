@@ -13,6 +13,7 @@ import {
   Flag,
   Heart,
   Info,
+  MailCheck,
   MapPin,
   Maximize2,
   ShieldCheck,
@@ -517,9 +518,14 @@ export function ListingDetailClient({
             {legendOpen && (
               <div className="rounded-[10px] bg-[#E9F1EE] p-4 text-[13px] text-[#172522] space-y-2">
                 <div>
-                  <strong>ID Verified:</strong> Seller completed account identity
-                  onboarding. Personal ID numbers and documents are never displayed
-                  publicly.
+                  <strong>Email Verified:</strong> Seller confirmed inbox ownership
+                  via a 6-digit email OTP. This does <strong>not</strong> represent
+                  government ID verification.
+                </div>
+                <div>
+                  <strong>ID Verified (Optional):</strong> Seller completed optional
+                  identity onboarding. Personal ID numbers and documents are never
+                  displayed publicly.
                 </div>
                 <div>
                   <strong>Invoice Declared:</strong> Seller indicated an original
@@ -692,10 +698,19 @@ export function ListingDetailClient({
               </p>
             </div>
 
-            {/* Accurate Verification Chips */}
+            {/* Accurate Verification Chips (Email vs Optional ID) */}
             <div className="flex flex-wrap gap-1.5 text-[12px] font-medium">
+              {listing.seller.emailVerified && (
+                <span
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full brand-pill"
+                  title="Inbox confirmed via email OTP — not government ID verification"
+                >
+                  <MailCheck className="w-3.5 h-3.5" />
+                  Email Verified
+                </span>
+              )}
               {listing.seller.aadhaarVerified && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full brand-pill">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E9F1EE] border border-[#124B43]/25 text-[#124B43]">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   ID Verified
                 </span>
@@ -778,17 +793,25 @@ export function ListingDetailClient({
                   <span className="font-heading font-bold text-[15px] text-[#172522] truncate">
                     {listing.seller.name}
                   </span>
+                  {listing.seller.emailVerified && (
+                    <MailCheck
+                      className="w-4 h-4 text-[#124B43] shrink-0"
+                      aria-label="Email Verified"
+                    />
+                  )}
                   {listing.seller.aadhaarVerified && (
                     <BadgeCheck
                       className="w-4 h-4 text-[#124B43] shrink-0"
-                      aria-label="ID Verified"
+                      aria-label="ID Verified (Optional)"
                     />
                   )}
                 </div>
                 <div className="text-[12px] text-[#53615D]">
-                  {listing.seller.aadhaarVerified
-                    ? "ID Verified · Documents kept private"
-                    : "Verification Pending"}
+                  {listing.seller.emailVerified && listing.seller.aadhaarVerified
+                    ? "Email Verified · ID Verified (Optional)"
+                    : listing.seller.emailVerified
+                      ? "Email Verified · Govt. ID not required"
+                      : "Email Verification Pending"}
                 </div>
               </div>
             </div>

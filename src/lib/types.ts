@@ -5,6 +5,8 @@ export interface PublicUserDTO {
   city: string;
   avatarInitials: string;
   phoneVerified: boolean;
+  emailVerified: boolean;
+  emailVerifiedAt?: string | null;
   idVerified: boolean;
   aadhaarVerified: boolean;
   aadhaarLast4?: string | null;
@@ -104,6 +106,7 @@ export interface ThreadDTO {
     name: string;
     username: string;
     avatarInitials: string;
+    emailVerified?: boolean;
     idVerified: boolean;
     aadhaarVerified: boolean;
     responseRate: number;

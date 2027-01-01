@@ -9,6 +9,7 @@ export const publicUserSelect = {
   city: true,
   avatarInitials: true,
   phoneVerified: true,
+  emailVerified: true,
   idVerified: true,
   aadhaarVerified: true,
   isAdmin: true,

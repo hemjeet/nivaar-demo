@@ -8,6 +8,7 @@ import {
   BadgeCheck,
   Camera,
   LogOut,
+  MailCheck,
   MessageCircle,
   Plus,
   ShieldAlert,
@@ -112,7 +113,7 @@ function DashboardContent() {
       <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
         <h1 className="text-2xl font-bold text-[#141414]">Your Dashboard</h1>
         <p className="text-xs text-[#57585A]">
-          Sign in to manage listings, Aadhaar status, saved gadgets, and offers.
+          Sign in to manage listings, email verification status, saved gadgets, and offers.
         </p>
         <button
           onClick={() => openAuthModal()}
@@ -126,7 +127,7 @@ function DashboardContent() {
 
   return (
     <div className="max-w-[1100px] mx-auto px-4 py-8 space-y-6">
-      {/* Profile & Aadhaar Verification Card */}
+      {/* Profile & Verification Card */}
       <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-14 h-14 rounded-full bg-[#2C2C2D] text-white text-lg font-bold flex items-center justify-center shrink-0">
@@ -135,15 +136,21 @@ function DashboardContent() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg font-bold text-[#141414]">{user.name}</h1>
-              {user.aadhaarVerified ? (
+              {user.emailVerified ? (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full brand-pill">
-                  <BadgeCheck className="w-3.5 h-3.5" />
-                  ID Verified
+                  <MailCheck className="w-3.5 h-3.5" />
+                  Email Verified
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">
                   <ShieldAlert className="w-3.5 h-3.5" />
-                  Verification Pending
+                  Email Verification Pending
+                </span>
+              )}
+              {user.aadhaarVerified && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#E9F1EE] border border-[#124B43]/25 text-[#124B43]">
+                  <BadgeCheck className="w-3.5 h-3.5" />
+                  ID Verified (Optional)
                 </span>
               )}
             </div>
@@ -155,12 +162,12 @@ function DashboardContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!user.aadhaarVerified && (
+          {!user.emailVerified && (
             <Link
               href="/verify"
               className="brand-btn px-4 py-2 rounded-md text-xs font-bold"
             >
-              Verify Aadhaar
+              Verify Email
             </Link>
           )}
           {user.isAdmin && (

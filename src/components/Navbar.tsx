@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BadgeCheck, Heart, MessageCircle, Plus, ShieldCheck } from "lucide-react";
+import {
+  BadgeCheck,
+  Heart,
+  MailCheck,
+  MessageCircle,
+  Plus,
+  ShieldCheck,
+} from "lucide-react";
 import { useApp } from "./AppProvider";
 
 export function Navbar() {
@@ -84,10 +91,16 @@ export function Navbar() {
                 {user.avatarInitials}
               </span>
               <span className="max-w-[96px] truncate">{user.username}</span>
+              {user.emailVerified && (
+                <MailCheck
+                  className="w-4 h-4 text-[#124B43] shrink-0"
+                  aria-label="Email Verified"
+                />
+              )}
               {user.aadhaarVerified && (
                 <BadgeCheck
                   className="w-4 h-4 text-[#124B43] shrink-0"
-                  aria-label="ID Verified"
+                  aria-label="ID Verified (Optional)"
                 />
               )}
             </Link>

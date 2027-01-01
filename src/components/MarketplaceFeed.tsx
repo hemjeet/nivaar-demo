@@ -111,8 +111,9 @@ export function MarketplaceFeed({
   const [warrantyOnly, setWarrantyOnly] = useState(
     searchParams.get("warranty") === "true"
   );
-  const [aadhaarOnly, setAadhaarOnly] = useState(
-    searchParams.get("aadhaar") === "true"
+  const [emailVerifiedOnly, setEmailVerifiedOnly] = useState(
+    searchParams.get("emailVerified") === "true" ||
+      searchParams.get("aadhaar") === "true"
   );
   const [freshOnly, setFreshOnly] = useState(searchParams.get("fresh") === "true");
   const [minPrice, setMinPrice] = useState(searchParams.get("minPrice") || "");
@@ -152,7 +153,7 @@ export function MarketplaceFeed({
     if (q.trim()) sp.set("q", q.trim());
     if (billOnly) sp.set("bill", "true");
     if (warrantyOnly) sp.set("warranty", "true");
-    if (aadhaarOnly) sp.set("aadhaar", "true");
+    if (emailVerifiedOnly) sp.set("emailVerified", "true");
     if (freshOnly) sp.set("fresh", "true");
     if (minPrice.trim() && Number(minPrice) >= 0) sp.set("minPrice", minPrice.trim());
     if (maxPrice.trim() && Number(maxPrice) > 0) sp.set("maxPrice", maxPrice.trim());
@@ -171,7 +172,7 @@ export function MarketplaceFeed({
     q,
     billOnly,
     warrantyOnly,
-    aadhaarOnly,
+    emailVerifiedOnly,
     freshOnly,
     minPrice,
     maxPrice,
@@ -280,7 +281,7 @@ export function MarketplaceFeed({
     setCategory("all");
     setBillOnly(false);
     setWarrantyOnly(false);
-    setAadhaarOnly(false);
+    setEmailVerifiedOnly(false);
     setFreshOnly(false);
     setMinPrice("");
     setMaxPrice("");
@@ -298,7 +299,7 @@ export function MarketplaceFeed({
     category !== "all" ||
     billOnly ||
     warrantyOnly ||
-    aadhaarOnly ||
+    emailVerifiedOnly ||
     freshOnly ||
     minPrice.trim().length > 0 ||
     maxPrice.trim().length > 0 ||
@@ -310,7 +311,7 @@ export function MarketplaceFeed({
   const activeFilterCount = [
     billOnly,
     warrantyOnly,
-    aadhaarOnly,
+    emailVerifiedOnly,
     freshOnly,
     minPrice.trim().length > 0,
     maxPrice.trim().length > 0,
@@ -345,20 +346,20 @@ export function MarketplaceFeed({
           </label>
           <label
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
-              aadhaarOnly
+              emailVerifiedOnly
                 ? "brand-pill border-[#124B43] font-semibold"
                 : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
             }`}
           >
             <input
               type="checkbox"
-              checked={aadhaarOnly}
+              checked={emailVerifiedOnly}
               onChange={(e) => {
                 setLoading(true);
-                setAadhaarOnly(e.target.checked);
+                setEmailVerifiedOnly(e.target.checked);
               }}
             />
-            ID Verified
+            Email Verified
           </label>
           <label
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
@@ -763,7 +764,7 @@ export function MarketplaceFeed({
           </div>
 
           <ul className="hidden xl:flex items-center gap-3 text-[12px] text-[#53615D]">
-            {["ID Verified sellers", "No dealers", "No promoted ads"].map((t) => (
+            {["Email-verified owners", "No dealers", "No promoted ads"].map((t) => (
               <li key={t} className="inline-flex items-center gap-1 font-medium">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#124B43]" />
                 {t}
