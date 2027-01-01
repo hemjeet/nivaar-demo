@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
 
   if (!user || !user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
     return NextResponse.json(
-      { error: "Invalid credentials. If you're using a demo account, use Quick Demo or Phone OTP." },
+      { error: "Invalid credentials. Double-check your details or click Forgot password? to reset." },
       { status: 401 }
     );
   }

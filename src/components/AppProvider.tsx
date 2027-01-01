@@ -69,6 +69,81 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [regEndUser, setRegEndUser] = useState(false);
   const [regAgeConfirmed, setRegAgeConfirmed] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [resetSent, setResetSent] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(0);
+  const [resetDemoCode, setResetDemoCode] = useState<string | null>(null);
+  const [resetNotice, setResetNotice] = useState("");
+
+  useEffect(() => {
+    if (resetCooldown <= 0) return;
+    const t = setInterval(() => {
+      setResetCooldown((c) => Math.max(0, c - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [resetCooldown]);
+
+  const handleSendResetCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setAuthError("");
+    setResetNotice("");
+    try {
+      const res = await fetch("/api/auth/password-reset/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: resetEmail.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.retryAfterSec) setResetCooldown(Number(data.retryAfterSec));
+        setAuthError(data.error || "Could not send reset code.");
+        return;
+      }
+      setResetSent(true);
+      setResetCode("");
+      setResetCooldown(Number(data.cooldownSec || 60));
+      setResetDemoCode(data.demoCode || null);
+      setResetNotice(data.message || "If an account exists, a 6-digit reset code was sent.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setAuthError("");
+    try {
+      const res = await fetch("/api/auth/password-reset/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: resetEmail.trim(),
+          code: resetCode.trim(),
+          newPassword: resetNewPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || "Could not reset password.");
+        return;
+      }
+      setIdentifier(resetEmail.trim());
+      setLoginPassword("");
+      setForgotOpen(false);
+      setResetSent(false);
+      setResetCode("");
+      setResetNewPassword("");
+      setResetDemoCode(null);
+      setResetNotice("");
+      showToast("Password updated! Log in with your new password.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -476,32 +551,146 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     <div className="flex items-center justify-between text-[12px]">
                       <button
                         type="button"
-                        onClick={() => setForgotOpen((v) => !v)}
+                        onClick={() => {
+                          setAuthError("");
+                          setResetNotice("");
+                          setResetDemoCode(null);
+                          if (!forgotOpen && identifier.includes("@")) {
+                            setResetEmail(identifier.trim());
+                          }
+                          setForgotOpen((v) => !v);
+                        }}
                         className="font-medium text-[#124B43] hover:underline"
                       >
-                        Forgot password?
+                        {forgotOpen ? "Hide password reset" : "Forgot password?"}
                       </button>
                     </div>
-                    {forgotOpen && (
-                      <div className="p-2.5 rounded-lg bg-[#F7F8F4] border border-[#E3E7DF] text-[12px] text-[#4B5C57]">
-                        Automated email/SMS password reset is coming soon. During
-                        beta, please use the Share Feedback link in the footer to
-                        request a manual account recovery.
-                      </div>
-                    )}
-                    {authError && (
+                    {authError && !forgotOpen && (
                       <p className="text-xs font-medium text-rose-600 bg-rose-50 px-3 py-2 rounded-md">
                         {authError}
                       </p>
                     )}
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="w-full brand-btn py-2.5 rounded-md text-xs font-bold"
-                    >
-                      {submitting ? "Signing in..." : "Log in"}
-                    </button>
+                    {!forgotOpen && (
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="w-full brand-btn py-2.5 rounded-md text-xs font-bold"
+                      >
+                        {submitting ? "Signing in..." : "Log in"}
+                      </button>
+                    )}
                   </form>
+
+                  {forgotOpen && (
+                    <div className="p-3.5 rounded-lg bg-[#F7F8F4] border border-[#E3E7DF] space-y-3 text-xs">
+                      <div className="font-bold text-[#172522]">
+                        Reset password via Email OTP
+                      </div>
+
+                      <form onSubmit={handleSendResetCode} className="space-y-2.5">
+                        <label className="space-y-1 block">
+                          <span className="font-semibold text-[#2C2C2D]">
+                            Registered Email *
+                          </span>
+                          <input
+                            type="email"
+                            required
+                            value={resetEmail}
+                            onChange={(e) => {
+                              setResetEmail(e.target.value);
+                              if (resetSent) {
+                                setResetSent(false);
+                                setResetDemoCode(null);
+                              }
+                            }}
+                            placeholder="you@example.com"
+                            className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] bg-white focus:outline-none focus:border-[#124B43]"
+                          />
+                        </label>
+                        <button
+                          type="submit"
+                          disabled={submitting || resetCooldown > 0}
+                          className="w-full brand-outline py-2 rounded-md text-xs font-semibold"
+                        >
+                          {submitting && !resetSent
+                            ? "Sending code..."
+                            : resetCooldown > 0
+                              ? `Resend code in ${resetCooldown}s`
+                              : resetSent
+                                ? "Resend 6-digit Reset Code"
+                                : "Send 6-digit Reset Code"}
+                        </button>
+                      </form>
+
+                      {resetNotice && (
+                        <p className="text-[11px] text-[#124B43] bg-[#E9F1EE] px-2.5 py-2 rounded-md">
+                          {resetNotice}
+                        </p>
+                      )}
+
+                      {resetDemoCode && (
+                        <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-2 rounded-md">
+                          Simulated reset code (demo/dev only):{" "}
+                          <strong className="font-mono tracking-widest">
+                            {resetDemoCode}
+                          </strong>
+                        </div>
+                      )}
+
+                      {resetSent && (
+                        <form
+                          onSubmit={handleConfirmReset}
+                          className="space-y-2.5 pt-2 border-t border-[#E3E7DF]"
+                        >
+                          <label className="space-y-1 block">
+                            <span className="font-semibold text-[#2C2C2D]">
+                              6-digit Reset Code *
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]{6}"
+                              maxLength={6}
+                              required
+                              value={resetCode}
+                              onChange={(e) =>
+                                setResetCode(e.target.value.replace(/\D/g, ""))
+                              }
+                              placeholder="••••••"
+                              className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] bg-white font-mono text-center tracking-[0.4em] focus:outline-none focus:border-[#124B43]"
+                            />
+                          </label>
+                          <label className="space-y-1 block">
+                            <span className="font-semibold text-[#2C2C2D]">
+                              New Password *
+                            </span>
+                            <input
+                              type="password"
+                              required
+                              minLength={8}
+                              value={resetNewPassword}
+                              onChange={(e) => setResetNewPassword(e.target.value)}
+                              placeholder="Min 8 chars, letter + number"
+                              className="w-full px-3 py-2 rounded-md border border-[#D7D9DB] bg-white focus:outline-none focus:border-[#124B43]"
+                            />
+                          </label>
+                          <button
+                            type="submit"
+                            disabled={submitting || resetCode.length !== 6}
+                            className="w-full brand-btn py-2.5 rounded-md text-xs font-bold"
+                          >
+                            {submitting ? "Updating..." : "Update Password"}
+                          </button>
+                        </form>
+                      )}
+
+                      {authError && (
+                        <p className="text-xs font-medium text-rose-600 bg-rose-50 px-3 py-2 rounded-md">
+                          {authError}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {DEMO_AUTH_ENABLED && (
                     <>

@@ -155,6 +155,33 @@ export const verifyEmailOtpSchema = z.object({
     .regex(/^\d{6}$/, "Enter the 6-digit numeric verification code"),
 });
 
+export const passwordResetSendSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email address is required")
+    .email("Enter a valid email address")
+    .max(120),
+});
+
+export const passwordResetConfirmSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email address is required")
+    .email("Enter a valid email address")
+    .max(120),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit reset code"),
+  newPassword: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(72)
+    .regex(/^(?=.*[A-Za-z])(?=.*\d).+$/, "Password must include at least one letter and one number"),
+});
+
 export const aadhaarVerifySchema = z.object({
   aadhaarNumber: z
     .string()

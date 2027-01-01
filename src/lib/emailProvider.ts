@@ -21,19 +21,28 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-export function hashEmailOtp(email: string, code: string): string {
-  return crypto
-    .createHmac("sha256", OTP_SECRET)
-    .update(`${normalizeEmail(email)}:${code.trim()}`)
-    .digest("hex");
+export type EmailOtpPurpose = "verify" | "reset";
+
+export function hashEmailOtp(
+  email: string,
+  code: string,
+  purpose: EmailOtpPurpose = "verify"
+): string {
+  const cleanEmail = normalizeEmail(email);
+  const payload =
+    purpose === "reset"
+      ? `reset:${cleanEmail}:${code.trim()}`
+      : `${cleanEmail}:${code.trim()}`;
+  return crypto.createHmac("sha256", OTP_SECRET).update(payload).digest("hex");
 }
 
 export function verifyEmailOtpHash(
   email: string,
   code: string,
-  expectedHash: string
+  expectedHash: string,
+  purpose: EmailOtpPurpose = "verify"
 ): boolean {
-  const actual = Buffer.from(hashEmailOtp(email, code), "hex");
+  const actual = Buffer.from(hashEmailOtp(email, code, purpose), "hex");
   const expected = Buffer.from(expectedHash, "hex");
   if (actual.length !== expected.length) return false;
   return crypto.timingSafeEqual(actual, expected);
@@ -74,9 +83,11 @@ export async function sendEmailOtp(params: {
   to: string;
   code: string;
   recipientName?: string;
+  purpose?: EmailOtpPurpose;
 }): Promise<SendEmailOtpResult> {
   const to = normalizeEmail(params.to);
   const mode = getEmailProviderMode();
+  const purpose: EmailOtpPurpose = params.purpose || "verify";
 
   if (mode === "simulated") {
     return {
@@ -102,14 +113,25 @@ export async function sendEmailOtp(params: {
     ? `Hi ${params.recipientName.split(" ")[0]},`
     : "Hi,";
 
+  const isReset = purpose === "reset";
+  const subject = isReset
+    ? `${params.code} is your Nivaar password reset code`
+    : `${params.code} is your Nivaar verification code`;
+  const intro = isReset
+    ? "Use this 6-digit code to reset your Nivaar password:"
+    : "Use this 6-digit verification code to verify your email address on Nivaar:";
+  const footnote = isReset
+    ? "If you did not request a password reset, you can safely ignore this email — your password has not changed."
+    : "Note: Email verification confirms inbox ownership only and does not represent government ID verification.";
+
   const html = `
     <div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#172522;background:#FFFFFF;border:1px solid #E3E7DF;border-radius:12px;">
       <div style="font-size:18px;font-weight:800;color:#124B43;margin-bottom:12px;">nivaar</div>
       <p style="font-size:14px;line-height:1.5;margin:0 0 12px;">${greeting}</p>
-      <p style="font-size:14px;line-height:1.5;margin:0 0 16px;">Use this 6-digit verification code to verify your email address on Nivaar:</p>
+      <p style="font-size:14px;line-height:1.5;margin:0 0 16px;">${intro}</p>
       <div style="font-size:28px;font-weight:800;letter-spacing:6px;text-align:center;padding:14px;background:#F7F8F4;border:1px solid #CFD6CC;border-radius:10px;color:#124B43;margin-bottom:16px;">${params.code}</div>
       <p style="font-size:12px;color:#53615D;line-height:1.5;margin:0 0 8px;">This code expires in <strong>${EMAIL_OTP_EXPIRES_MINUTES} minutes</strong>. Never share this code with anyone.</p>
-      <p style="font-size:12px;color:#667570;line-height:1.5;margin:0;">Note: Email verification confirms inbox ownership only and does not represent government ID verification.</p>
+      <p style="font-size:12px;color:#667570;line-height:1.5;margin:0;">${footnote}</p>
     </div>
   `;
 
@@ -123,8 +145,8 @@ export async function sendEmailOtp(params: {
       body: JSON.stringify({
         from,
         to: [to],
-        subject: `${params.code} is your Nivaar verification code`,
-        text: `${greeting} Your Nivaar email verification code is ${params.code}. It expires in ${EMAIL_OTP_EXPIRES_MINUTES} minutes. Never share this code with anyone.`,
+        subject,
+        text: `${greeting} ${intro} ${params.code}. It expires in ${EMAIL_OTP_EXPIRES_MINUTES} minutes. Never share this code with anyone.`,
         html,
       }),
     });
