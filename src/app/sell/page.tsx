@@ -78,6 +78,7 @@ interface CatalogVariantDTO {
 
 const OTHER_BRAND = "__other_brand__";
 const OTHER_MODEL = "__other_model__";
+const OTHER_VARIANT = "__other_variant__";
 const OTHER_COLOR = "__other_color__";
 
 const STEPS = [
@@ -170,6 +171,7 @@ export default function SellPage() {
 
   const isCustomBrand = selectedBrandId === OTHER_BRAND;
   const isCustomModel = selectedModelId === OTHER_MODEL || isCustomBrand;
+  const isCustomVariant = selectedVariantId === OTHER_VARIANT;
 
   const meta = getCategoryFormMeta(category);
   const hasScreenField = activeCatalogDeviceType
@@ -400,6 +402,12 @@ export default function SellPage() {
   const handleVariantSelect = (nextVariantId: string) => {
     setSelectedVariantId(nextVariantId);
     setColor("");
+    if (nextVariantId === OTHER_VARIANT) {
+      setCustomColorMode(true);
+      setStorage("");
+      setRam("");
+      return;
+    }
     setCustomColorMode(false);
     const v = catalogVariants.find((item) => item.id === nextVariantId);
     if (!v) return;
@@ -610,8 +618,8 @@ export default function SellPage() {
           catalogDeviceTypeId: catalogDeviceTypeId || null,
           catalogBrandId: isCustomBrand ? null : selectedBrandId || null,
           catalogModelId: isCustomModel ? null : selectedModelId || null,
-          catalogVariantId: selectedVariantId || null,
-          customEntry: isCustomBrand || isCustomModel,
+          catalogVariantId: isCustomVariant ? null : selectedVariantId || null,
+          customEntry: isCustomBrand || isCustomModel || isCustomVariant,
           purchaseYear,
           categorySpecs,
           priceInr: Number(priceInr),
@@ -964,7 +972,7 @@ export default function SellPage() {
 
               {/* Variant — auto-populates valid storage, RAM, colors & specs */}
               {!isCustomModel && selectedModelId && catalogVariants.length > 0 && (
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-2 space-y-1.5">
                   <SearchableSelect
                     label="Variant"
                     required
@@ -980,8 +988,17 @@ export default function SellPage() {
                     }))}
                     placeholder="Select exact variant..."
                     searchPlaceholder="Search storage / RAM / edition..."
+                    otherOption={{
+                      value: OTHER_VARIANT,
+                      label: "Other / Variant not listed",
+                    }}
                     onChange={handleVariantSelect}
                   />
+                  {isCustomVariant && (
+                    <span className="block text-[11px] text-[#667570]">
+                      Enter your exact storage/spec, RAM, and color below — it will be submitted for admin catalog review to prevent duplicates.
+                    </span>
+                  )}
                 </div>
               )}
 

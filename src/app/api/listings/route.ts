@@ -500,14 +500,16 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  // Queue user-submitted brand/model entries for admin catalog review (prevents duplicates!)
+  // Queue user-submitted brand/model/variant entries for admin catalog review (prevents duplicates!)
   if (isCustomEntry && resolvedDeviceTypeId) {
     const kind =
       !resolvedBrandId && !resolvedModelId
         ? "BRAND_AND_MODEL"
         : !resolvedBrandId
           ? "BRAND"
-          : "MODEL";
+          : !resolvedModelId
+            ? "MODEL"
+            : "VARIANT";
     const normBrand = normalizeCatalogKey(resolvedBrand);
     const normModel = normalizeCatalogKey(resolvedModel);
 
@@ -516,6 +518,9 @@ export async function POST(req: NextRequest) {
         deviceTypeId: resolvedDeviceTypeId,
         normalizedBrandName: normBrand,
         normalizedModelName: normModel,
+        ...(kind === "VARIANT"
+          ? { storage: resolvedStorage, ram: resolvedRam }
+          : {}),
         status: "PENDING",
       },
       select: { id: true },

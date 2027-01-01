@@ -84,6 +84,7 @@ export async function PATCH(
   });
 
   let modelId: string | null = null;
+  let variantId: string | null = null;
   if (finalModelName) {
     const normModel = normalizeCatalogKey(finalModelName);
     const model = await prisma.catalogModel.upsert({
@@ -115,8 +116,11 @@ export async function PATCH(
         where: { modelId: model.id },
         select: { id: true, label: true },
       });
-      if (!existingVars.some((v) => v.label.toLowerCase() === label.toLowerCase())) {
-        await prisma.catalogVariant.create({
+      const matched = existingVars.find((v) => v.label.toLowerCase() === label.toLowerCase());
+      if (matched) {
+        variantId = matched.id;
+      } else {
+        const createdVar = await prisma.catalogVariant.create({
           data: {
             modelId: model.id,
             label,
@@ -126,7 +130,9 @@ export async function PATCH(
             specsJson: "{}",
             isActive: true,
           },
+          select: { id: true },
         });
+        variantId = createdVar.id;
       }
     }
   }
@@ -139,6 +145,7 @@ export async function PATCH(
         data: {
           catalogBrandId: brandId,
           ...(modelId ? { catalogModelId: modelId } : {}),
+          ...(variantId ? { catalogVariantId: variantId } : {}),
           customEntry: false,
         },
       })
@@ -155,5 +162,5 @@ export async function PATCH(
     },
   });
 
-  return NextResponse.json({ submission: updated, brandId, modelId });
+  return NextResponse.json({ submission: updated, brandId, modelId, variantId });
 }
