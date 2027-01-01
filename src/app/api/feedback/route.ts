@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 
 const feedbackSchema = z.object({
@@ -30,16 +32,32 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Recorded in server logs for demo review (no DB table change required)
-  console.info("[DEMO_FEEDBACK]", JSON.stringify({
-    category: parsed.data.category,
-    message: parsed.data.message,
-    hasContact: Boolean(parsed.data.contact),
-    at: new Date().toISOString(),
-  }));
+  const session = await getSession();
 
-  return NextResponse.json({
-    ok: true,
-    note: "Thank you! Your feedback has been recorded for the Nivaar team.",
-  });
+  try {
+    const saved = await prisma.feedback.create({
+      data: {
+        category: parsed.data.category,
+        message: parsed.data.message,
+        contact: parsed.data.contact,
+        userId: session?.userId ?? null,
+      },
+      select: { id: true, createdAt: true },
+    });
+
+    return NextResponse.json(
+      {
+        ok: true,
+        id: saved.id,
+        note: "Thank you! Your feedback has been saved for the Nivaar team.",
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    console.error("Feedback save failed:", err);
+    return NextResponse.json(
+      { error: "Could not save feedback right now. Please try again." },
+      { status: 500 }
+    );
+  }
 }

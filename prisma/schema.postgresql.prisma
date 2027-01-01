@@ -169,3 +169,14 @@ model Message {
 
   @@index([threadId, createdAt])
 }
+
+model Feedback {
+  id        String   @id @default(cuid())
+  category  String   @default("ux") // bug | ux | feature | other
+  message   String
+  contact   String   @default("")
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

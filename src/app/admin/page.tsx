@@ -7,6 +7,7 @@ import {
   BadgeCheck,
   CheckCircle2,
   ExternalLink,
+  MessageSquare,
   ShieldAlert,
   XCircle,
 } from "lucide-react";
@@ -31,23 +32,35 @@ interface VerificationItem {
   createdAt: string;
 }
 
+interface FeedbackItem {
+  id: string;
+  category: string;
+  message: string;
+  contact: string;
+  createdAt: string;
+  submitter: { id: string; username: string; name: string } | null;
+}
+
 export default function AdminModerationPage() {
   const { user, authLoading, openAuthModal, showToast } = useApp();
-  const [tab, setTab] = useState<"listings" | "verifications">("listings");
+  const [tab, setTab] = useState<"listings" | "verifications" | "feedback">("listings");
   const [queue, setQueue] = useState<ModerationItem[]>([]);
   const [verifications, setVerifications] = useState<VerificationItem[]>([]);
+  const [feedback, setFeedback] = useState<FeedbackItem[]>([]);
   const [loading, setLoading] = useState(false);
 
   const loadAll = useCallback(async () => {
     if (!user?.isAdmin) return;
     setLoading(true);
     try {
-      const [mRes, vRes] = await Promise.all([
+      const [mRes, vRes, fRes] = await Promise.all([
         fetch("/api/admin/moderation", { cache: "no-store" }),
         fetch("/api/admin/verifications", { cache: "no-store" }),
+        fetch("/api/admin/feedback", { cache: "no-store" }),
       ]);
       if (mRes.ok) setQueue((await mRes.json()).queue || []);
       if (vRes.ok) setVerifications((await vRes.json()).requests || []);
+      if (fRes.ok) setFeedback((await fRes.json()).feedback || []);
     } finally {
       setLoading(false);
     }
@@ -135,18 +148,21 @@ export default function AdminModerationPage() {
             Approve genuine end-user ID proofs &amp; clear flagged spam/dealer posts.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900">
             {queue.length} listings
           </span>
           <span className="px-3 py-1 rounded-full text-xs font-bold brand-pill">
             {verifications.length} IDs
           </span>
+          <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#EFF2EB] text-[#172522]">
+            {feedback.length} feedback
+          </span>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-[#F0F1F1] pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#F0F1F1] pb-3">
         <button
           onClick={() => setTab("listings")}
           className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
@@ -166,6 +182,16 @@ export default function AdminModerationPage() {
           }`}
         >
           ID Verifications ({verifications.length})
+        </button>
+        <button
+          onClick={() => setTab("feedback")}
+          className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+            tab === "feedback"
+              ? "bg-[#141414] text-white"
+              : "bg-[#F5F6F8] text-[#57585A]"
+          }`}
+        >
+          Feedback ({feedback.length})
         </button>
       </div>
 
@@ -232,6 +258,47 @@ export default function AdminModerationPage() {
                       <strong>Dealer Score {item.dealerFlagScore}:</strong>{" "}
                       {item.moderationNote}
                     </span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )
+      ) : tab === "feedback" ? (
+        feedback.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#D7D9DB] py-14 text-center space-y-1.5">
+            <MessageSquare className="w-8 h-8 text-[#124B43] mx-auto" />
+            <div className="font-bold text-sm text-[#141414]">
+              No feedback submitted yet
+            </div>
+            <p className="text-xs text-[#73767C]">
+              Submissions from the footer <strong>Share Feedback</strong> form appear here.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {feedback.map((f) => (
+              <div
+                key={f.id}
+                className="rounded-xl border border-[#E5E7EB] bg-white p-4 space-y-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full brand-pill font-bold uppercase text-[10px]">
+                      {f.category}
+                    </span>
+                    <span className="font-semibold text-[#141414]">
+                      {f.submitter ? `${f.submitter.name} (@${f.submitter.username})` : "Anonymous visitor"}
+                    </span>
+                  </div>
+                  <span className="text-[#73767C]">{timeAgo(f.createdAt)}</span>
+                </div>
+                <p className="text-[#2C2C2D] whitespace-pre-line leading-relaxed">
+                  {f.message}
+                </p>
+                {f.contact && (
+                  <div className="text-[#57585A]">
+                    Contact: <span className="font-medium text-[#124B43]">{f.contact}</span>
                   </div>
                 )}
               </div>
