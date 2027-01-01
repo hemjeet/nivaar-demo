@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { renderOtpEmail } from "./emailTemplates";
 
 const OTP_SECRET =
   process.env.EMAIL_OTP_SECRET ||
@@ -109,31 +110,12 @@ export async function sendEmailOtp(params: {
     };
   }
 
-  const greeting = params.recipientName
-    ? `Hi ${params.recipientName.split(" ")[0]},`
-    : "Hi,";
-
-  const isReset = purpose === "reset";
-  const subject = isReset
-    ? `${params.code} is your Nivaar password reset code`
-    : `${params.code} is your Nivaar verification code`;
-  const intro = isReset
-    ? "Use this 6-digit code to reset your Nivaar password:"
-    : "Use this 6-digit verification code to verify your email address on Nivaar:";
-  const footnote = isReset
-    ? "If you did not request a password reset, you can safely ignore this email — your password has not changed."
-    : "Note: Email verification confirms inbox ownership only and does not represent government ID verification.";
-
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#172522;background:#FFFFFF;border:1px solid #E3E7DF;border-radius:12px;">
-      <div style="font-size:18px;font-weight:800;color:#124B43;margin-bottom:12px;">nivaar</div>
-      <p style="font-size:14px;line-height:1.5;margin:0 0 12px;">${greeting}</p>
-      <p style="font-size:14px;line-height:1.5;margin:0 0 16px;">${intro}</p>
-      <div style="font-size:28px;font-weight:800;letter-spacing:6px;text-align:center;padding:14px;background:#F7F8F4;border:1px solid #CFD6CC;border-radius:10px;color:#124B43;margin-bottom:16px;">${params.code}</div>
-      <p style="font-size:12px;color:#53615D;line-height:1.5;margin:0 0 8px;">This code expires in <strong>${EMAIL_OTP_EXPIRES_MINUTES} minutes</strong>. Never share this code with anyone.</p>
-      <p style="font-size:12px;color:#667570;line-height:1.5;margin:0;">${footnote}</p>
-    </div>
-  `;
+  const { subject, text, html } = renderOtpEmail({
+    purpose,
+    code: params.code,
+    recipientName: params.recipientName,
+    expiresMinutes: EMAIL_OTP_EXPIRES_MINUTES,
+  });
 
   try {
     const res = await fetch("https://api.resend.com/emails", {
@@ -146,7 +128,7 @@ export async function sendEmailOtp(params: {
         from,
         to: [to],
         subject,
-        text: `${greeting} ${intro} ${params.code}. It expires in ${EMAIL_OTP_EXPIRES_MINUTES} minutes. Never share this code with anyone.`,
+        text,
         html,
       }),
     });
