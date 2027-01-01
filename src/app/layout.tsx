@@ -22,7 +22,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Nivaar — Verified Pre-Owned Electronics in India",
+  title: "Nivaar Marketplace — Verified Pre-Owned Electronics in India",
   description:
     "Hyperlocal, trust-first C2C marketplace exclusively for pre-owned electronics across India.",
 };
@@ -59,10 +59,10 @@ export default function RootLayout({
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/brand/nivaar-logo.png"
-                    alt="nivaar"
-                    width={740}
-                    height={174}
-                    className="h-5 w-auto object-contain"
+                    alt="Nivaar Marketplace"
+                    width={900}
+                    height={252}
+                    className="h-7 w-auto object-contain"
                   />
                   <span className="text-[#53615D] font-normal">
                     — Pre-owned electronics across India

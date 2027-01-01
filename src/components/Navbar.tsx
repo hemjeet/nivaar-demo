@@ -16,15 +16,15 @@ export function Navbar() {
           <Link
             href="/"
             className="flex items-center shrink-0 rounded-md"
-            aria-label="Nivaar home"
+            aria-label="Nivaar Marketplace home"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/brand/nivaar-logo.png"
-              alt="Nivaar"
-              width={740}
-              height={174}
-              className="h-[26px] sm:h-[30px] w-auto object-contain"
+              alt="Nivaar Marketplace"
+              width={900}
+              height={252}
+              className="h-[32px] sm:h-[36px] w-auto object-contain"
             />
           </Link>
 
