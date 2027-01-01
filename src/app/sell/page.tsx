@@ -94,7 +94,7 @@ export default function SellPage() {
   const [customCityMode, setCustomCityMode] = useState(false);
   const [detectingLoc, setDetectingLoc] = useState(false);
   const [locality, setLocality] = useState("");
-  const [meetupZone, setMeetupZone] = useState(getMeetupZonesForCity("Delhi")[0]);
+  const [meetupZone, setMeetupZone] = useState("");
   const [description, setDescription] = useState("");
   const [endUserDeclared, setEndUserDeclared] = useState(false);
 
@@ -357,7 +357,7 @@ export default function SellPage() {
           endUserDeclared: true,
           city,
           locality: locality.trim(),
-          meetupZone,
+          meetupZone: meetupZone.trim(),
           photos,
         }),
       });
@@ -1145,7 +1145,7 @@ export default function SellPage() {
                             navigator.geolocation.getCurrentPosition(
                               (pos) => resolve(pos.coords),
                               () => resolve(null),
-                              { timeout: 6000, maximumAge: 300000 }
+                              { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
                             );
                           });
                           if (coords) {
@@ -1172,9 +1172,13 @@ export default function SellPage() {
                           const isListed = INDIA_CITIES.some((c) => c === norm);
                           setCustomCityMode(!isListed);
                           setCity(norm);
-                          setMeetupZone(getMeetupZonesForCity(norm)[0] || "");
-                          if (resolvedLocality && !locality) setLocality(resolvedLocality);
-                          showToast(`Detected city: ${norm}`);
+                          setMeetupZone("");
+                          if (resolvedLocality) setLocality(resolvedLocality);
+                          showToast(
+                            resolvedLocality
+                              ? `Detected: ${resolvedLocality}, ${norm}`
+                              : `Detected city: ${norm}`
+                          );
                         } else {
                           showToast("Couldn't detect city — select or type it below.");
                         }
@@ -1197,7 +1201,7 @@ export default function SellPage() {
                       onChange={(e) => {
                         const val = e.target.value;
                         setCity(val);
-                        setMeetupZone(getMeetupZonesForCity(val)[0] || "");
+                        setMeetupZone("");
                       }}
                       placeholder="Enter your city"
                       className="input-field"
@@ -1207,7 +1211,7 @@ export default function SellPage() {
                       onClick={() => {
                         setCustomCityMode(false);
                         setCity("Delhi");
-                        setMeetupZone(getMeetupZonesForCity("Delhi")[0]);
+                        setMeetupZone("");
                       }}
                       className="px-2.5 rounded-[10px] border border-[#CFD6CC] text-[12px] text-[#53615D] shrink-0"
                     >
@@ -1221,11 +1225,11 @@ export default function SellPage() {
                       if (e.target.value === "__other__") {
                         setCustomCityMode(true);
                         setCity("");
-                        setMeetupZone(getMeetupZonesForCity("")[0]);
+                        setMeetupZone("");
                       } else {
                         const nextCity = e.target.value;
                         setCity(nextCity);
-                        setMeetupZone(getMeetupZonesForCity(nextCity)[0] || "");
+                        setMeetupZone("");
                       }
                     }}
                     className="input-field"
@@ -1241,25 +1245,29 @@ export default function SellPage() {
               </div>
               <label className="space-y-1.5 block">
                 <span className="font-semibold text-[#172522]">
-                  Approximate Locality / Area <span className="text-rose-600">*</span>
+                  Exact Area / Sector / Locality <span className="text-rose-600">*</span>
                 </span>
                 <input
                   value={locality}
                   onChange={(e) => setLocality(e.target.value)}
-                  placeholder="e.g. Indiranagar, Bandra West, Sector 62..."
+                  placeholder="e.g. Dwarka Sector 18, Indiranagar, Bandra West..."
                   className="input-field"
                 />
               </label>
               <label className="space-y-1.5 block sm:col-span-2">
                 <span className="font-semibold text-[#172522] flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 text-[#124B43]" />
-                  Preferred Public Meetup Zone
+                  Preferred Public Meetup Zone{" "}
+                  <span className="text-[12px] font-normal text-[#667570]">
+                    (Optional)
+                  </span>
                 </span>
                 <select
                   value={meetupZone}
                   onChange={(e) => setMeetupZone(e.target.value)}
                   className="input-field"
                 >
+                  <option value="">Skip — decide meetup spot in chat</option>
                   {getMeetupZonesForCity(city).map((z) => (
                     <option key={z} value={z}>
                       {z}

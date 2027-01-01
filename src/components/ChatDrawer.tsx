@@ -122,7 +122,9 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          body: `Structured offer: ${formatINR(amt)} — meetup at ${activeThread.listing.meetupZone}`,
+          body: activeThread.listing.meetupZone
+            ? `Structured offer: ${formatINR(amt)} — meetup at ${activeThread.listing.meetupZone}`
+            : `Structured offer: ${formatINR(amt)} (${activeThread.listing.city})`,
           kind: "OFFER",
           offerAmountInr: amt,
         }),
@@ -251,7 +253,7 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
                   </div>
                   <div className="text-xs text-[#57585A] tabular-nums truncate">
                     {formatINR(activeThread.listing.priceInr)} ·{" "}
-                    {activeThread.listing.meetupZone}
+                    {activeThread.listing.meetupZone || activeThread.listing.city}
                   </div>
                 </div>
               </Link>

@@ -93,7 +93,9 @@ export function ListingDetailClient({
     String(Math.round((initialListing.priceInr * 0.94) / 500) * 500)
   );
   const [offerNote, setOfferNote] = useState(
-    `Can inspect at ${initialListing.meetupZone}`
+    initialListing.meetupZone
+      ? `Can inspect at ${initialListing.meetupZone}`
+      : `Can inspect in ${initialListing.locality}, ${initialListing.city}`
   );
   const [sendingOffer, setSendingOffer] = useState(false);
   const [offerError, setOfferError] = useState("");
@@ -580,11 +582,13 @@ export function ListingDetailClient({
             </div>
           </section>
 
-          {/* Safe Public Meetup Zone */}
+          {/* Location & Optional Public Meetup Zone */}
           <section className="card-surface p-5 sm:p-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-heading text-[18px] font-bold text-[#172522]">
-                Suggested Public Meetup Zone
+                {listing.meetupZone
+                  ? "Location & Suggested Meetup Zone"
+                  : "Seller Location"}
               </h2>
               <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full brand-pill">
                 Daylight Exchange Recommended
@@ -608,7 +612,7 @@ export function ListingDetailClient({
                     </div>
                   </div>
                   <div className="mt-2 px-3 py-1 rounded-full bg-white shadow-xs border border-[#E3E7DF] text-[13px] font-semibold text-[#172522]">
-                    {listing.meetupZone}
+                    {listing.meetupZone || `${listing.locality}, ${listing.city}`}
                   </div>
                 </div>
               </div>
@@ -616,8 +620,10 @@ export function ListingDetailClient({
                 <span>
                   <strong className="text-[#172522]">
                     {listing.locality}, {listing.city}
-                  </strong>{" "}
-                  · Approximate zone only
+                  </strong>
+                  {listing.meetupZone
+                    ? ""
+                    : " · Coordinate meetup spot in chat"}
                 </span>
                 <span>Inspect device &amp; bill before paying</span>
               </div>

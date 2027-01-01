@@ -37,8 +37,8 @@ export async function GET(req: NextRequest) {
 
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat.toFixed(
-        4
-      )}&lon=${lon.toFixed(4)}&zoom=14&addressdetails=1`;
+        5
+      )}&lon=${lon.toFixed(5)}&zoom=18&addressdetails=1`;
       const res = await fetch(url, {
         headers: { "User-Agent": "NivaarMarketplace/1.0" },
         cache: "no-store",
@@ -58,10 +58,35 @@ export async function GET(req: NextRequest) {
         addr.county ||
         addr.village ||
         "";
-      const locality =
-        addr.suburb || addr.neighbourhood || addr.residential || addr.road || "";
       const state = addr.state || "";
       const city = normalizeDetectedCity(rawCity);
+
+      // Build an exact area / sector / locality label (e.g. "Dwarka Sector 18")
+      // without storing GPS coordinates or street house numbers.
+      const cityLower = city.toLowerCase();
+      const candidates = [
+        addr.suburb,
+        addr.neighbourhood,
+        addr.quarter,
+        addr.residential,
+        addr.city_district,
+        addr.road,
+      ]
+        .map((v) => (typeof v === "string" ? v.trim() : ""))
+        .filter((v) => v && v.toLowerCase() !== cityLower);
+
+      const parts: string[] = [];
+      for (const c of candidates) {
+        const dup = parts.some(
+          (p) =>
+            p.toLowerCase() === c.toLowerCase() ||
+            p.toLowerCase().includes(c.toLowerCase()) ||
+            c.toLowerCase().includes(p.toLowerCase())
+        );
+        if (!dup) parts.push(c);
+        if (parts.length === 2) break;
+      }
+      const locality = parts.join(", ");
 
       return NextResponse.json({
         city,

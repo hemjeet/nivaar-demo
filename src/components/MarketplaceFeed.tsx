@@ -569,7 +569,7 @@ export function MarketplaceFeed({
       try {
         window.localStorage.setItem("nivaar_city", norm);
       } catch {}
-      showToast(`Location set to ${norm}${label}`);
+      showToast(`Showing all listings in ${norm}${label}`);
     };
 
     try {
@@ -578,7 +578,7 @@ export function MarketplaceFeed({
           navigator.geolocation.getCurrentPosition(
             (pos) => resolve(pos.coords),
             () => resolve(null),
-            { timeout: 6000, maximumAge: 300000 }
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
           );
         });
         if (coords) {
@@ -589,7 +589,10 @@ export function MarketplaceFeed({
           if (res.ok) {
             const data = await res.json();
             if (data.city) {
-              applyDetected(data.city, data.locality ? ` (${data.locality})` : "");
+              applyDetected(
+                data.city,
+                data.locality ? ` (detected near ${data.locality})` : ""
+              );
               return;
             }
           }

@@ -73,7 +73,7 @@ export const createListingSchema = z.object({
   }),
   city: cityField,
   locality: z.string().trim().min(2, "Locality/sector is required").max(80),
-  meetupZone: z.string().trim().min(2, "Pick a safe public meetup zone").max(120),
+  meetupZone: z.string().trim().max(120).optional().default(""),
   photos: z.array(safeMediaUrl).max(6).default([]),
 });
 
