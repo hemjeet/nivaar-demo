@@ -1,4 +1,9 @@
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "crypto";
 
@@ -115,4 +120,144 @@ export async function putBufferToCloud(input: {
   return baseUrl
     ? `${baseUrl}/${key}`
     : `https://${bucket}.s3.${process.env.S3_REGION || "ap-south-1"}.amazonaws.com/${key}`;
+}
+
+function isSafeStorageKey(key: string, requiredPrefix: string): boolean {
+  if (!key.startsWith(requiredPrefix)) return false;
+  if (key.includes("..") || key.includes("\\") || key.includes("//")) return false;
+  if (key.length <= requiredPrefix.length) return false;
+  return true;
+}
+
+/**
+ * Extracts a safe `listings/...` object key only if the URL belongs to this
+ * environment's configured public photos bucket / CDN host.
+ * Rejects `/seed/`, local `/uploads/`, wrong buckets, traversal, and external URLs.
+ */
+export function extractOwnedPhotoKey(rawUrl: string): string | null {
+  if (!rawUrl || !rawUrl.startsWith("https://")) return null;
+  const bucket = (process.env.S3_BUCKET || "").trim();
+  const region = (process.env.S3_REGION || "ap-south-1").trim();
+  if (!bucket) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  let candidatePath: string | null = null;
+  const publicBase = (process.env.S3_PUBLIC_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (publicBase) {
+    try {
+      const base = new URL(publicBase);
+      const basePath = base.pathname.replace(/\/+$/, "");
+      if (
+        parsed.origin === base.origin &&
+        (basePath === "" || parsed.pathname.startsWith(`${basePath}/`))
+      ) {
+        candidatePath = parsed.pathname.slice(basePath.length).replace(/^\/+/, "");
+      }
+    } catch {
+      // Ignore malformed S3_PUBLIC_BASE_URL and fall back to bucket host checks
+    }
+  }
+
+  if (candidatePath === null) {
+    const allowedHosts = new Set([
+      `${bucket}.s3.${region}.amazonaws.com`,
+      `${bucket}.s3.amazonaws.com`,
+    ]);
+    if (allowedHosts.has(parsed.host)) {
+      candidatePath = parsed.pathname.replace(/^\/+/, "");
+    } else if (process.env.S3_ENDPOINT) {
+      try {
+        const ep = new URL(process.env.S3_ENDPOINT);
+        const prefix = `/${bucket}/`;
+        if (parsed.origin === ep.origin && parsed.pathname.startsWith(prefix)) {
+          candidatePath = parsed.pathname.slice(prefix.length);
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  if (!candidatePath) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(candidatePath);
+  } catch {
+    return null;
+  }
+  return isSafeStorageKey(decoded, "listings/") ? decoded : null;
+}
+
+/**
+ * Extracts a safe `invoices/...` key from a `private://invoices/...` reference.
+ */
+export function extractPrivateInvoiceKey(billUrl?: string | null): string | null {
+  if (!billUrl || !billUrl.startsWith("private://")) return null;
+  const key = billUrl.slice("private://".length);
+  return isSafeStorageKey(key, "invoices/") ? key : null;
+}
+
+/**
+ * Best-effort cloud object deletion after a listing row is deleted from Postgres.
+ * Runs synchronously via `Promise.allSettled` so Vercel finishes cleanup before
+ * freezing the function, without failing the DELETE response on transient S3 errors.
+ */
+export async function deleteListingMediaFromCloud(input: {
+  photos: string[];
+  billUrl?: string | null;
+}): Promise<{ deleted: number; failed: number }> {
+  if (!isCloudStorageConfigured()) {
+    return { deleted: 0, failed: 0 };
+  }
+
+  const tasks: Array<Promise<unknown>> = [];
+  const client = getS3Client();
+
+  const photoBucket = getBucketForPurpose("photo");
+  const photoKeys = new Set<string>();
+  for (const url of input.photos) {
+    const key = extractOwnedPhotoKey(url);
+    if (key) photoKeys.add(key);
+  }
+  for (const key of photoKeys) {
+    tasks.push(client.send(new DeleteObjectCommand({ Bucket: photoBucket, Key: key })));
+  }
+
+  const invoiceKey = extractPrivateInvoiceKey(input.billUrl);
+  if (invoiceKey) {
+    tasks.push(
+      client.send(
+        new DeleteObjectCommand({
+          Bucket: getBucketForPurpose("bill"),
+          Key: invoiceKey,
+        })
+      )
+    );
+  }
+
+  if (tasks.length === 0) {
+    return { deleted: 0, failed: 0 };
+  }
+
+  const results = await Promise.allSettled(tasks);
+  let deleted = 0;
+  let failed = 0;
+  for (const r of results) {
+    if (r.status === "fulfilled") {
+      deleted += 1;
+    } else {
+      failed += 1;
+      console.error(
+        "S3 cleanup delete failed:",
+        r.reason instanceof Error ? r.reason.name : "unknown"
+      );
+    }
+  }
+  return { deleted, failed };
 }

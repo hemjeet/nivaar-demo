@@ -56,6 +56,7 @@
 - `POST /api/upload/presign` binds `ContentLength` (`sizeBytes`) and `ContentType` on 300s S3/R2 `PutObjectCommand` URLs.
 - Production **never** falls back to local disk (`503` if cloud storage unconfigured).
 - `purpose: "bill"` stores under `invoices/` with `private://` prefix (intended for `S3_PRIVATE_BUCKET`; 600s signed read URLs via `getPrivateInvoiceSignedUrl`).
+- Deleting a listing (`DELETE /api/listings/[id]`) runs best-effort `deleteListingMediaFromCloud()`, strictly matching only keys owned by this environment's `S3_BUCKET` / `S3_PUBLIC_BASE_URL` under `listings/` and `private://invoices/` (never deletes `/seed/`, external URLs, or another environment's bucket).
 - `safeMediaUrl` (`validators.ts`) allows `/seed/*` and HTTPS URLs matching `S3_PUBLIC_BASE_URL` / `S3_BUCKET` host in prod (blocks `http://localhost` and `/uploads/` in prod).
 
 ---

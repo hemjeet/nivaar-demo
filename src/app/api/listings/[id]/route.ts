@@ -4,6 +4,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { updateListingSchema } from "@/lib/validators";
 import { BUMP_COOLDOWN_DAYS } from "@/lib/moderation";
 import { suggestRealisticPrice } from "@/lib/pricing";
+import { safeParsePhotos } from "@/lib/constants";
+import { deleteListingMediaFromCloud } from "@/lib/storage";
 import { publicUserSelect, serializeListing } from "@/lib/serializers";
 import {
   isStageVisible,
@@ -231,5 +233,10 @@ export async function DELETE(
     return NextResponse.json({ error: "Not authorized" }, { status: 403 });
   }
   await prisma.listing.delete({ where: { id } });
+  // Best-effort S3 cleanup (awaited so serverless runtime finishes deletes before exit)
+  await deleteListingMediaFromCloud({
+    photos: safeParsePhotos(existing.photosJson),
+    billUrl: existing.billUrl,
+  });
   return NextResponse.json({ ok: true });
 }
