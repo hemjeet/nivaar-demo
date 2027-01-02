@@ -223,12 +223,41 @@ export function MarketplaceFeed({
   useEffect(() => {
     if (firstMountRef.current) {
       firstMountRef.current = false;
+      // Restore saved/auto-detected city if URL doesn't specify one
+      if (!searchParams.get("city") && typeof window !== "undefined") {
+        try {
+          const saved = window.localStorage.getItem("nivaar_city");
+          if (saved && saved !== "All India") {
+            const norm = normalizeDetectedCity(saved);
+            if (norm) {
+              setCity(norm);
+              return;
+            }
+          }
+        } catch {}
+      }
       if (buildParams().toString().length === 0) return;
     }
     setLoading(true);
     const timer = setTimeout(fetchListings, 200);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchListings, user?.id, buildParams]);
+
+  // Listen for zero-prompt IP city auto-detection triggered right after login
+  useEffect(() => {
+    const onAutoCity = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (!detail) return;
+      const norm = normalizeDetectedCity(detail);
+      if (!norm) return;
+      setLoading(true);
+      setCity(norm);
+      showToast(`Showing listings in ${norm} — tap location to change`);
+    };
+    window.addEventListener("nivaar:city-auto", onAutoCity);
+    return () => window.removeEventListener("nivaar:city-auto", onAutoCity);
+  }, [showToast]);
 
   const handleCategorySelect = (nextCat: string) => {
     setLoading(true);
@@ -275,7 +304,8 @@ export function MarketplaceFeed({
     setCity("All India");
     if (typeof window !== "undefined") {
       try {
-        window.localStorage.removeItem("nivaar_city");
+        window.localStorage.setItem("nivaar_city", "All India");
+        window.localStorage.setItem("nivaar_city_manual", "1");
       } catch {}
     }
     setCategory("all");
@@ -568,6 +598,7 @@ export function MarketplaceFeed({
       setCity(norm);
       try {
         window.localStorage.setItem("nivaar_city", norm);
+        window.localStorage.setItem("nivaar_city_manual", "1");
       } catch {}
       showToast(`Showing all listings in ${norm}${label}`);
     };
@@ -692,12 +723,14 @@ export function MarketplaceFeed({
                 variant="inline"
                 value={city}
                 allowAllIndia
+                onUseCurrentLocation={handleDetectLocation}
+                detectingLocation={detectingLoc}
                 onChange={(next) => {
                   setLoading(true);
                   setCity(next);
                   try {
-                    if (next === "All India") window.localStorage.removeItem("nivaar_city");
-                    else window.localStorage.setItem("nivaar_city", next);
+                    window.localStorage.setItem("nivaar_city", next);
+                    window.localStorage.setItem("nivaar_city_manual", "1");
                   } catch {}
                 }}
                 ariaLabel="Select city in India"
@@ -910,16 +943,36 @@ export function MarketplaceFeed({
         ) : (
           <div className="card-surface py-14 px-4 text-center space-y-3">
             <div className="font-heading text-[18px] font-bold text-[#172522]">
-              {hasFilters
-                ? "No gadgets match your current filters"
-                : "Be the first to list in India"}
+              {city !== "All India" && city !== "All NCR" && listings.length === 0
+                ? `No listings in ${city} yet`
+                : hasFilters
+                  ? "No gadgets match your current filters"
+                  : "Be the first to list in India"}
             </div>
             <p className="text-[14px] text-[#53615D] max-w-md mx-auto">
-              {hasFilters
-                ? "Try broadening your search term, adjusting the price range, or resetting filters."
-                : "Nivaar is ready for genuine pre-owned electronics from individual owners."}
+              {city !== "All India" && city !== "All NCR"
+                ? `We don't have active listings matching your search in ${city} right now. Browse listings across India or post the first gadget in ${city}!`
+                : hasFilters
+                  ? "Try broadening your search term, adjusting the price range, or resetting filters."
+                  : "Nivaar is ready for genuine pre-owned electronics from individual owners."}
             </p>
             <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+              {city !== "All India" && city !== "All NCR" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    setCity("All India");
+                    try {
+                      window.localStorage.setItem("nivaar_city", "All India");
+                      window.localStorage.setItem("nivaar_city_manual", "1");
+                    } catch {}
+                  }}
+                  className="brand-btn px-5 py-2.5 rounded-[10px] text-[14px]"
+                >
+                  View All India listings
+                </button>
+              )}
               {hasFilters && (
                 <button
                   type="button"
@@ -931,7 +984,11 @@ export function MarketplaceFeed({
               )}
               <Link
                 href="/sell"
-                className="brand-btn px-5 py-2.5 rounded-[10px] text-[14px]"
+                className={
+                  city !== "All India" && city !== "All NCR"
+                    ? "brand-outline px-5 py-2.5 rounded-[10px] text-[14px]"
+                    : "brand-btn px-5 py-2.5 rounded-[10px] text-[14px]"
+                }
               >
                 Sell Your Gadget
               </Link>

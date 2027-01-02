@@ -1719,6 +1719,7 @@ export default function SellPage() {
                 ) : (
                   <CitySelect
                     value={city}
+                    showDetectButton={false}
                     onChange={(nextCity) => {
                       setCity(nextCity);
                       setMeetupZone("");

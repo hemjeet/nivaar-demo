@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import type { PublicUserDTO } from "@/lib/types";
+import { normalizeDetectedCity } from "@/lib/constants";
 import { ChatDrawer } from "./ChatDrawer";
 import { CitySelect } from "./CitySelect";
 
@@ -236,6 +237,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast("Signed out");
   }, [showToast]);
 
+  const autoDetectCityOnLogin = useCallback(async (fallbackCity?: string) => {
+    if (typeof window === "undefined") return;
+    // Never overwrite a user's saved or manually selected city (including "All India")
+    try {
+      if (window.localStorage.getItem("nivaar_city_manual") === "1") return;
+      const existing = window.localStorage.getItem("nivaar_city");
+      if (existing) return;
+    } catch {
+      return;
+    }
+
+    let resolved = "";
+    try {
+      const res = await fetch("/api/location/detect", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.city) resolved = normalizeDetectedCity(data.city);
+      }
+    } catch {
+      // Non-blocking fallback below
+    }
+
+    if (!resolved && fallbackCity) {
+      resolved = normalizeDetectedCity(fallbackCity);
+    }
+    if (!resolved) return;
+
+    try {
+      // Re-check in case user chose a city while request was in flight
+      if (window.localStorage.getItem("nivaar_city_manual") === "1") return;
+      window.localStorage.setItem("nivaar_city", resolved);
+      window.dispatchEvent(
+        new CustomEvent("nivaar:city-auto", { detail: resolved })
+      );
+    } catch {}
+  }, []);
+
   const loginDemo = async (username: string) => {
     setSubmitting(true);
     setAuthError("");
@@ -253,6 +291,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUser(data.user);
       setAuthOpen(false);
       showToast(`Signed in as ${data.user.name.split(" ")[0]}`);
+      void autoDetectCityOnLogin(data.user.city);
     } finally {
       setSubmitting(false);
     }
@@ -276,6 +315,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUser(data.user);
       setAuthOpen(false);
       showToast(`Welcome back, ${data.user.name.split(" ")[0]}!`);
+      void autoDetectCityOnLogin(data.user.city);
     } finally {
       setSubmitting(false);
     }

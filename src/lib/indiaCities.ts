@@ -734,3 +734,56 @@ export function filterIndiaCities(query: string, limit = 80): IndiaCityEntry[] {
   scored.sort((a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name));
   return scored.slice(0, limit).map((s) => s.entry);
 }
+
+export interface IndiaStateSummary {
+  state: string;
+  count: number;
+}
+
+const STATE_CITY_MAP = new Map<string, IndiaCityEntry[]>();
+const CITY_TO_STATE_MAP = new Map<string, string>();
+
+for (const entry of INDIA_CITY_RECORDS) {
+  CITY_TO_STATE_MAP.set(entry.name.toLowerCase(), entry.state);
+  const bucket = STATE_CITY_MAP.get(entry.state);
+  if (bucket) {
+    bucket.push(entry);
+  } else {
+    STATE_CITY_MAP.set(entry.state, [entry]);
+  }
+}
+
+for (const list of STATE_CITY_MAP.values()) {
+  list.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** All 36 Indian States & Union Territories with their curated city counts, sorted A–Z. */
+export const INDIA_STATES: IndiaStateSummary[] = Array.from(STATE_CITY_MAP.entries())
+  .map(([state, cities]) => ({ state, count: cities.length }))
+  .sort((a, b) => a.state.localeCompare(b.state));
+
+/** Returns all curated cities in a given Indian state/UT, sorted A–Z. */
+export function getCitiesByState(state: string): IndiaCityEntry[] {
+  return STATE_CITY_MAP.get(state) || [];
+}
+
+/** Looks up the state/UT name for a canonical city name (if present). */
+export function getStateForCity(city: string): string {
+  return CITY_TO_STATE_MAP.get(city.trim().toLowerCase()) || "";
+}
+
+/** Compact list of top metro pills shown above the State → City browser. */
+export const QUICK_POPULAR_CITIES: string[] = [
+  "Delhi",
+  "Mumbai",
+  "Bengaluru",
+  "Hyderabad",
+  "Chennai",
+  "Kolkata",
+  "Pune",
+  "Ahmedabad",
+  "Gurugram",
+  "Noida",
+  "Jaipur",
+  "Kochi",
+];
