@@ -24,15 +24,21 @@ export async function GET(req: NextRequest) {
 
     if (scope === "brands") {
       const deviceTypeId = (searchParams.get("deviceTypeId") || "").trim();
-      if (!deviceTypeId) {
-        return NextResponse.json({ error: "deviceTypeId is required" }, { status: 400 });
+      const categoryId = (searchParams.get("categoryId") || "").trim();
+      if (!deviceTypeId && !categoryId) {
+        return NextResponse.json(
+          { error: "deviceTypeId or categoryId is required" },
+          { status: 400 }
+        );
       }
 
       const brands = await prisma.catalogBrand.findMany({
         where: {
           isActive: true,
           status: "APPROVED",
-          categoryLinks: { some: { deviceTypeId } },
+          categoryLinks: deviceTypeId
+            ? { some: { deviceTypeId } }
+            : { some: { deviceType: { categoryId, isActive: true } } },
           ...(q ? { name: { contains: q, mode: "insensitive" } } : {}),
         },
         orderBy: [{ isRegional: "asc" }, { name: "asc" }],
@@ -48,17 +54,20 @@ export async function GET(req: NextRequest) {
 
     if (scope === "models") {
       const deviceTypeId = (searchParams.get("deviceTypeId") || "").trim();
+      const categoryId = (searchParams.get("categoryId") || "").trim();
       const brandId = (searchParams.get("brandId") || "").trim();
-      if (!deviceTypeId || !brandId) {
+      if ((!deviceTypeId && !categoryId) || !brandId) {
         return NextResponse.json(
-          { error: "deviceTypeId and brandId are required" },
+          { error: "brandId and either deviceTypeId or categoryId are required" },
           { status: 400 }
         );
       }
 
       const models = await prisma.catalogModel.findMany({
         where: {
-          deviceTypeId,
+          ...(deviceTypeId
+            ? { deviceTypeId }
+            : { deviceType: { categoryId, isActive: true } }),
           brandId,
           isActive: true,
           status: "APPROVED",
@@ -68,6 +77,8 @@ export async function GET(req: NextRequest) {
         select: {
           id: true,
           name: true,
+          deviceTypeId: true,
+          deviceType: { select: { label: true } },
           defaultSpecsJson: true,
           _count: { select: { variants: { where: { isActive: true } } } },
         },
@@ -77,6 +88,8 @@ export async function GET(req: NextRequest) {
         models: models.map((m) => ({
           id: m.id,
           name: m.name,
+          deviceTypeId: m.deviceTypeId,
+          deviceTypeLabel: m.deviceType.label,
           defaultSpecs: safeParseSpecRecord(m.defaultSpecsJson),
           variantsCount: m._count.variants,
         })),
@@ -94,6 +107,8 @@ export async function GET(req: NextRequest) {
         select: {
           id: true,
           name: true,
+          deviceTypeId: true,
+          deviceType: { select: { label: true } },
           defaultSpecsJson: true,
           variants: {
             where: { isActive: true },
@@ -109,6 +124,8 @@ export async function GET(req: NextRequest) {
       const modelSpecs = safeParseSpecRecord(model.defaultSpecsJson);
       return NextResponse.json({
         modelId: model.id,
+        deviceTypeId: model.deviceTypeId,
+        deviceTypeLabel: model.deviceType.label,
         defaultSpecs: modelSpecs,
         variants: model.variants.map((v) => ({
           id: v.id,

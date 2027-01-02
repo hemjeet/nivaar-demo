@@ -48,6 +48,8 @@ interface CatalogBrandDTO {
 interface CatalogModelDTO {
   id: string;
   name: string;
+  deviceTypeId?: string;
+  deviceTypeLabel?: string;
   defaultSpecs: Record<string, string>;
   variantsCount: number;
 }
@@ -296,6 +298,10 @@ export default function SellPage() {
   const isProperties = verticalId === "properties";
   const isFurniture = verticalId === "furniture-home";
   const supportsCatalog = activeCategoryObj ? activeCategoryObj.supportsCatalog : isElectronics;
+  const useCategoryFirstCatalog =
+    supportsCatalog &&
+    isVehicles &&
+    category !== "vehicle-parts-accessories";
   const supportsCondition = activeVertical
     ? activeVertical.config.supportsConditionGrade !== false
     : true;
@@ -373,15 +379,22 @@ export default function SellPage() {
     [specDefs]
   );
 
-  // 2. Load Brands whenever Device Type changes (only for catalog-enabled categories)
+  // 2. Load Brands whenever Device Type or Category (OLX-style Vehicles) changes
   useEffect(() => {
-    if (!supportsCatalog || !catalogDeviceTypeId) {
+    if (!supportsCatalog) {
+      setCatalogBrands([]);
+      return;
+    }
+    if (!useCategoryFirstCatalog && !catalogDeviceTypeId) {
       setCatalogBrands([]);
       return;
     }
     let cancelled = false;
     setLoadingBrands(true);
-    fetch(`/api/catalog?scope=brands&deviceTypeId=${encodeURIComponent(catalogDeviceTypeId)}`, {
+    const query = useCategoryFirstCatalog
+      ? `scope=brands&categoryId=${encodeURIComponent(category)}`
+      : `scope=brands&deviceTypeId=${encodeURIComponent(catalogDeviceTypeId)}`;
+    fetch(`/api/catalog?${query}`, {
       cache: "no-store",
     })
       .then((r) => (r.ok ? r.json() : { brands: [] }))
@@ -397,27 +410,29 @@ export default function SellPage() {
     return () => {
       cancelled = true;
     };
-  }, [supportsCatalog, catalogDeviceTypeId]);
+  }, [supportsCatalog, useCategoryFirstCatalog, category, catalogDeviceTypeId]);
 
-  // 3. Load Models whenever Brand + Device Type change
+  // 3. Load Models whenever Brand + Device Type / Category change
   useEffect(() => {
     if (
       !supportsCatalog ||
-      !catalogDeviceTypeId ||
       !selectedBrandId ||
-      selectedBrandId === OTHER_BRAND
+      selectedBrandId === OTHER_BRAND ||
+      (!useCategoryFirstCatalog && !catalogDeviceTypeId)
     ) {
       setCatalogModels([]);
       return;
     }
     let cancelled = false;
     setLoadingModels(true);
-    fetch(
-      `/api/catalog?scope=models&deviceTypeId=${encodeURIComponent(
-        catalogDeviceTypeId
-      )}&brandId=${encodeURIComponent(selectedBrandId)}`,
-      { cache: "no-store" }
-    )
+    const query = useCategoryFirstCatalog
+      ? `scope=models&categoryId=${encodeURIComponent(category)}&brandId=${encodeURIComponent(
+          selectedBrandId
+        )}`
+      : `scope=models&deviceTypeId=${encodeURIComponent(
+          catalogDeviceTypeId
+        )}&brandId=${encodeURIComponent(selectedBrandId)}`;
+    fetch(`/api/catalog?${query}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { models: [] }))
       .then((d) => {
         if (!cancelled) setCatalogModels(d.models || []);
@@ -431,7 +446,7 @@ export default function SellPage() {
     return () => {
       cancelled = true;
     };
-  }, [supportsCatalog, catalogDeviceTypeId, selectedBrandId]);
+  }, [supportsCatalog, useCategoryFirstCatalog, category, catalogDeviceTypeId, selectedBrandId]);
 
   // 4. Load Variants whenever Model changes
   useEffect(() => {
@@ -614,6 +629,10 @@ export default function SellPage() {
     } else {
       const found = catalogModels.find((m) => m.id === nextModelId);
       setModel(found?.name || "");
+      if (found?.deviceTypeId) {
+        setCatalogDeviceTypeId(found.deviceTypeId);
+        if (found.deviceTypeLabel) setSubType(found.deviceTypeLabel);
+      }
       if (found?.defaultSpecs && Object.keys(found.defaultSpecs).length > 0) {
         setCategorySpecs((prev) => ({ ...prev, ...found.defaultSpecs }));
       }
@@ -1193,25 +1212,32 @@ export default function SellPage() {
                   ))}
                 </div>
 
-                {/* Dynamic Searchable Sub-Type Dropdown (only when category has deviceTypes) */}
-                {activeCategoryObj && activeCategoryObj.deviceTypes.length > 0 && (
-                  <div className="pt-2 max-w-md space-y-1.5">
-                    <SearchableSelect
-                      label="What exactly are you selling?"
-                      required
-                      value={catalogDeviceTypeId || subType}
-                      options={activeCategoryObj.deviceTypes.map((dt) => ({
-                        value: dt.id,
-                        label: dt.label,
-                      }))}
-                      placeholder="Select type..."
-                      searchPlaceholder="Search types..."
-                      onChange={handleSubTypeChange}
-                    />
-                    <span className="block text-[12px] text-[#53615D]">
-                      Brands, models &amp; specs adapt automatically for{" "}
-                      <strong className="text-[#124B43]">{subType}</strong>.
-                    </span>
+                {/* Dynamic Searchable Sub-Type Dropdown (skipped for OLX-style Vehicles where Brand → Model comes first) */}
+                {activeCategoryObj &&
+                  activeCategoryObj.deviceTypes.length > 0 &&
+                  !useCategoryFirstCatalog && (
+                    <div className="pt-2 max-w-md space-y-1.5">
+                      <SearchableSelect
+                        label="What exactly are you selling?"
+                        required
+                        value={catalogDeviceTypeId || subType}
+                        options={activeCategoryObj.deviceTypes.map((dt) => ({
+                          value: dt.id,
+                          label: dt.label,
+                        }))}
+                        placeholder="Select type..."
+                        searchPlaceholder="Search types..."
+                        onChange={handleSubTypeChange}
+                      />
+                      <span className="block text-[12px] text-[#53615D]">
+                        Brands, models &amp; specs adapt automatically for{" "}
+                        <strong className="text-[#124B43]">{subType}</strong>.
+                      </span>
+                    </div>
+                  )}
+                {useCategoryFirstCatalog && (
+                  <div className="rounded-[10px] bg-[#E9F1EE]/70 border border-[#124B43]/15 px-3.5 py-2.5 text-[12px] text-[#124B43]">
+                    Next, choose <strong>Brand → Model → Variant</strong> directly (just like OLX) — body type, fuel &amp; transmission auto-fill from your selection.
                   </div>
                 )}
               </div>
@@ -1280,7 +1306,7 @@ export default function SellPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
                     {/* Brand */}
                     <div className="space-y-2">
-                      {supportsCatalog && catalogDeviceTypeId ? (
+                      {supportsCatalog && (useCategoryFirstCatalog || catalogDeviceTypeId) ? (
                         <SearchableSelect
                           label={brandLabel}
                           required={!isFurniture}
@@ -1313,7 +1339,7 @@ export default function SellPage() {
                           />
                         </label>
                       )}
-                      {supportsCatalog && catalogDeviceTypeId && isCustomBrand && (
+                      {supportsCatalog && (useCategoryFirstCatalog || catalogDeviceTypeId) && isCustomBrand && (
                         <input
                           value={brand}
                           onChange={(e) => setBrand(e.target.value)}
@@ -1325,7 +1351,7 @@ export default function SellPage() {
 
                     {/* Model */}
                     <div className="space-y-2">
-                      {supportsCatalog && catalogDeviceTypeId ? (
+                      {supportsCatalog && (useCategoryFirstCatalog || catalogDeviceTypeId) ? (
                         <SearchableSelect
                           label={modelLabel}
                           required
@@ -1335,10 +1361,14 @@ export default function SellPage() {
                           options={catalogModels.map((m) => ({
                             value: m.id,
                             label: m.name,
-                            sublabel:
+                            sublabel: [
+                              useCategoryFirstCatalog ? m.deviceTypeLabel : "",
                               m.variantsCount > 0
                                 ? `${m.variantsCount} variant${m.variantsCount === 1 ? "" : "s"}`
-                                : undefined,
+                                : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || undefined,
                           }))}
                           placeholder={
                             selectedBrandId ? `Select ${modelLabel.toLowerCase()}...` : "Choose a brand first"
@@ -1364,7 +1394,7 @@ export default function SellPage() {
                           />
                         </label>
                       )}
-                      {supportsCatalog && catalogDeviceTypeId && isCustomModel && selectedBrandId && (
+                      {supportsCatalog && (useCategoryFirstCatalog || catalogDeviceTypeId) && isCustomModel && selectedBrandId && (
                         <input
                           value={model}
                           onChange={(e) => setModel(e.target.value)}
@@ -1373,6 +1403,35 @@ export default function SellPage() {
                         />
                       )}
                     </div>
+
+                    {/* Optional body type picker for unlisted Vehicles brand/model */}
+                    {useCategoryFirstCatalog &&
+                      (isCustomBrand || isCustomModel) &&
+                      activeCategoryObj &&
+                      activeCategoryObj.deviceTypes.length > 0 && (
+                        <label className="space-y-1.5 block sm:col-span-2">
+                          <span className="font-semibold text-[#172522]">
+                            Body / Vehicle Type
+                          </span>
+                          <select
+                            value={catalogDeviceTypeId}
+                            onChange={(e) => {
+                              const dt = activeCategoryObj.deviceTypes.find(
+                                (d) => d.id === e.target.value
+                              );
+                              setCatalogDeviceTypeId(e.target.value);
+                              if (dt) setSubType(dt.label);
+                            }}
+                            className="input-field"
+                          >
+                            {activeCategoryObj.deviceTypes.map((dt) => (
+                              <option key={dt.id} value={dt.id}>
+                                {dt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
 
                     {/* Variant (only for catalog models with variants) */}
                     {supportsCatalog && !isCustomModel && selectedModelId && catalogVariants.length > 0 && (
