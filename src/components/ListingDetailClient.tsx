@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   AlertTriangle,
   Camera,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   FileText,
@@ -20,13 +19,39 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { CATEGORY_LABEL_MAP, formatExactTimestamp, formatINR, getListingFreshness } from "@/lib/constants";
+import {
+  CATEGORY_LABEL_MAP,
+  formatExactTimestamp,
+  formatINR,
+  formatPriceWithTransaction,
+  getListingFreshness,
+} from "@/lib/constants";
 import { getSpecLabel } from "@/lib/categorySpecs";
 import { getCategoryFormMeta } from "@/lib/categoryFormMeta";
-import type { ListingDTO } from "@/lib/types";
+import type {
+  CategoryConfigDTO,
+  ListingDTO,
+  SpecFieldConfigDTO,
+  VerticalDTO,
+} from "@/lib/types";
 import { useApp } from "./AppProvider";
 
 const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
+const TX_LABELS: Record<string, string> = {
+  SALE: "For Sale",
+  RENT: "For Rent",
+  LEASE: "For Lease",
+  PG: "PG / Shared",
+};
+
+const SPEC_GROUP_TITLES: Record<string, { title: string; tag: string }> = {
+  core: { title: "Core Specifications", tag: "Seller-provided" },
+  dimensions: { title: "Dimensions & Layout", tag: "Seller-provided" },
+  amenities: { title: "Furnishing & Amenities", tag: "Seller-provided" },
+  ownership: { title: "Ownership & Compliance", tag: "Seller-declared" },
+  condition: { title: "Condition & History", tag: "Seller-reported" },
+};
 
 function SpecSection({
   title,
@@ -35,8 +60,9 @@ function SpecSection({
 }: {
   title: string;
   tag?: string;
-  rows: Array<{ label: string; value: string; warn?: boolean }>;
+  rows: Array<{ label: string; value: string; warn?: boolean; note?: string }>;
 }) {
+  if (rows.length === 0) return null;
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -53,22 +79,29 @@ function SpecSection({
         {rows.map((row) => (
           <div
             key={row.label}
-            className={`rounded-[10px] border p-3 text-[13px] flex items-center justify-between gap-3 ${
+            className={`rounded-[10px] border p-3 text-[13px] flex flex-col gap-1 ${
               row.warn
                 ? "bg-amber-50 border-amber-200 text-amber-900"
                 : "bg-[#F7F8F4] border-[#E3E7DF]"
             }`}
           >
-            <span className={row.warn ? "font-medium" : "text-[#53615D]"}>
-              {row.label}
-            </span>
-            <span
-              className={`font-semibold text-right ${
-                row.warn ? "text-amber-900" : "text-[#172522]"
-              }`}
-            >
-              {row.value}
-            </span>
+            <div className="flex items-center justify-between gap-3">
+              <span className={row.warn ? "font-medium" : "text-[#53615D]"}>
+                {row.label}
+              </span>
+              <span
+                className={`font-semibold text-right ${
+                  row.warn ? "text-amber-900" : "text-[#172522]"
+                }`}
+              >
+                {row.value}
+              </span>
+            </div>
+            {row.note && (
+              <span className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 self-end">
+                {row.note}
+              </span>
+            )}
           </div>
         ))}
       </div>
@@ -78,8 +111,14 @@ function SpecSection({
 
 export function ListingDetailClient({
   initialListing,
+  verticalConfig,
+  categoryConfig,
+  specFields = [],
 }: {
   initialListing: ListingDTO;
+  verticalConfig?: VerticalDTO | null;
+  categoryConfig?: CategoryConfigDTO | null;
+  specFields?: SpecFieldConfigDTO[];
 }) {
   const { user, openAuthModal, openChatDrawer, showToast } = useApp();
   const [listing, setListing] = useState<ListingDTO>(initialListing);
@@ -104,6 +143,18 @@ export function ListingDetailClient({
   const [reportReason, setReportReason] = useState("DEALER");
   const [reportDetails, setReportDetails] = useState("");
   const [reporting, setReporting] = useState(false);
+
+  const verticalId = listing.verticalId || "electronics";
+  const isElectronics = verticalId === "electronics";
+  const tx = (listing.transactionType || "SALE").toUpperCase();
+  const isRentalTx = tx === "RENT" || tx === "LEASE" || tx === "PG";
+  const formattedPrice = formatPriceWithTransaction(listing.priceInr, isElectronics ? "SALE" : tx);
+  const showPriceRange =
+    (verticalConfig ? verticalConfig.supportsPriceEstimate : isElectronics) &&
+    listing.fairHighInr > 0;
+  const showConditionGrade = verticalId !== "properties";
+  const showInvoiceButton =
+    listing.billAvailable && (isElectronics || verticalId === "furniture-home");
 
   const isOwner = user?.id === listing.sellerId;
   const fresh = getListingFreshness(listing.createdAt, listing.bumpedAt);
@@ -151,7 +202,7 @@ export function ListingDetailClient({
   const handleToggleSave = async () => {
     if (!user) {
       openAuthModal("login");
-      showToast("Log in to save gadgets");
+      showToast("Log in to save listings");
       return;
     }
     try {
@@ -252,7 +303,9 @@ export function ListingDetailClient({
 
   const activePhoto = listing.photos[photoIdx] || null;
   const specEntries = Object.entries(listing.categorySpecs || {});
+  const specMetaMap = new Map(specFields.map((sf) => [sf.fieldKey, sf]));
   const meta = getCategoryFormMeta(listing.category);
+
   const canMakeOffer = listing.status === "ACTIVE" && listing.negotiable;
   const offerDisabledReason =
     listing.status === "SOLD"
@@ -263,26 +316,34 @@ export function ListingDetailClient({
           ? "Firm price — offers disabled"
           : null;
 
-  const coreRows = [
-    ...(listing.deviceType
-      ? [{ label: "Device Type", value: listing.deviceType }]
-      : []),
+  // Build sections: preserve Electronics layout verbatim, group dynamically for other verticals
+  const formatDynamicVal = (key: string, val: string): string => {
+    const sf = specMetaMap.get(key);
+    const num = Number(val);
+    if (sf?.fieldType === "number" && !Number.isNaN(num)) {
+      const formatted = num.toLocaleString("en-IN");
+      return sf.unit ? `${formatted} ${sf.unit}` : formatted;
+    }
+    if (sf?.unit && !val.toLowerCase().includes(sf.unit.toLowerCase())) {
+      return `${val} ${sf.unit}`;
+    }
+    return val;
+  };
+
+  const electronicsCoreRows = [
+    ...(listing.deviceType ? [{ label: "Device Type", value: listing.deviceType }] : []),
     { label: "Brand", value: listing.brand },
     { label: "Model", value: listing.model },
     { label: meta.primaryLabel, value: listing.storage },
-    ...(listing.ram
-      ? [{ label: "RAM", value: listing.ram }]
-      : []),
-    ...(listing.color
-      ? [{ label: "Color / Finish", value: listing.color }]
-      : []),
+    ...(listing.ram ? [{ label: "RAM", value: listing.ram }] : []),
+    ...(listing.color ? [{ label: "Color / Finish", value: listing.color }] : []),
     ...specEntries.map(([k, v]) => ({
-      label: getSpecLabel(listing.category, k),
+      label: specMetaMap.get(k)?.label || getSpecLabel(listing.category, k),
       value: String(v),
     })),
   ];
 
-  const ownershipRows = [
+  const electronicsOwnershipRows = [
     { label: "Purchase Year", value: String(listing.purchaseYear) },
     { label: "Seller Type", value: "Individual End-User (declared)" },
     {
@@ -297,15 +358,10 @@ export function ListingDetailClient({
     },
   ];
 
-  const conditionRows = [
+  const electronicsConditionRows = [
     { label: "Overall Grade", value: listing.conditionGrade },
     ...(listing.batteryHealth !== null
-      ? [
-          {
-            label: "Battery Health",
-            value: `${listing.batteryHealth}% (seller-reported)`,
-          },
-        ]
+      ? [{ label: "Battery Health", value: `${listing.batteryHealth}% (seller-reported)` }]
       : []),
     ...(listing.screenCondition && listing.screenCondition !== "N/A (No screen)"
       ? [{ label: "Screen / Display", value: listing.screenCondition }]
@@ -318,15 +374,12 @@ export function ListingDetailClient({
     },
   ];
 
-  const warrantyRows = [
+  const electronicsWarrantyRows = [
     { label: "Warranty Status", value: listing.warrantyNote || "Expired" },
-    {
-      label: "Original Box",
-      value: listing.boxAvailable ? "Included" : "Not included",
-    },
+    { label: "Original Box", value: listing.boxAvailable ? "Included" : "Not included" },
   ];
 
-  const repairRows = [
+  const electronicsRepairRows = [
     {
       label: "Previous Repairs",
       value: listing.previousRepairs
@@ -335,6 +388,105 @@ export function ListingDetailClient({
       warn: listing.previousRepairs,
     },
   ];
+
+  // Dynamic grouped rows for Vehicles / Properties / Furniture
+  const groupedDynamicRows: Record<
+    string,
+    Array<{ label: string; value: string; warn?: boolean; note?: string }>
+  > = { core: [], dimensions: [], amenities: [], ownership: [], condition: [] };
+
+  if (!isElectronics) {
+    if (listing.brand) {
+      groupedDynamicRows.core.push({
+        label:
+          verticalId === "vehicles"
+            ? "Make / Brand"
+            : verticalId === "properties"
+              ? "Project / Society"
+              : "Brand",
+        value: listing.brand,
+      });
+    }
+    if (listing.model && verticalId !== "properties") {
+      groupedDynamicRows.core.push({
+        label: verticalId === "vehicles" ? "Model" : "Item / Style",
+        value: listing.model,
+      });
+    }
+    if (listing.storage && verticalId !== "properties") {
+      groupedDynamicRows.core.push({
+        label:
+          verticalId === "vehicles"
+            ? "Variant / Trim"
+            : (categoryConfig?.formConfig?.primaryLabel as string) || "Variant / Size",
+        value: listing.storage,
+      });
+    }
+    if (listing.color && verticalId !== "properties") {
+      groupedDynamicRows.core.push({ label: "Color / Finish", value: listing.color });
+    }
+    if (verticalId === "properties") {
+      groupedDynamicRows.core.push({
+        label: "Transaction Type",
+        value: TX_LABELS[tx] || tx,
+      });
+    }
+    for (const [k, v] of specEntries) {
+      const sf = specMetaMap.get(k);
+      const grp = sf?.specGroup && groupedDynamicRows[sf.specGroup] ? sf.specGroup : "core";
+      const label = sf?.label || getSpecLabel(listing.category, k);
+      const value = formatDynamicVal(k, String(v));
+      const isRera = k === "reraId";
+      groupedDynamicRows[grp].push({
+        label,
+        value,
+        note: isRera ? "Seller-declared — not independently verified" : undefined,
+      });
+    }
+    if (listing.purchaseYear) {
+      groupedDynamicRows.ownership.push({
+        label:
+          verticalId === "properties"
+            ? "Construction Year"
+            : verticalId === "vehicles"
+              ? "Model / Reg. Year"
+              : "Approx. Purchase Year",
+        value: String(listing.purchaseYear),
+      });
+    }
+    groupedDynamicRows.ownership.push({
+      label: "Seller Type",
+      value: "Individual Owner (declared)",
+    });
+    if (verticalId === "furniture-home") {
+      groupedDynamicRows.ownership.push({
+        label: "Purchase Invoice",
+        value: listing.billAvailable ? "Declared available" : "Not available",
+      });
+    }
+    if (showConditionGrade && listing.conditionGrade) {
+      groupedDynamicRows.condition.unshift({
+        label: "Overall Grade",
+        value: listing.conditionGrade,
+      });
+    }
+    if (verticalId === "vehicles" || verticalId === "furniture-home") {
+      if (listing.previousRepairs || (listing.defectsNote && listing.defectsNote !== "None disclosed")) {
+        groupedDynamicRows.condition.push({
+          label: verticalId === "vehicles" ? "Repairs / Disclosures" : "Wear / Repairs",
+          value: listing.defectsNote || "Repair disclosed",
+          warn: listing.previousRepairs,
+        });
+      }
+    }
+  }
+
+  const safetyCopy =
+    verticalConfig?.safetyNotice ||
+    "Meet at CCTV-covered public exchange zones (Metro/Malls). Test screen, ports, battery & serial in person before paying — never scan QR codes or send advance tokens.";
+
+  const categoryLabel =
+    categoryConfig?.label || CATEGORY_LABEL_MAP[listing.category] || listing.category;
 
   return (
     <div className="max-w-[1240px] mx-auto px-4 py-6 pb-28 lg:pb-12 space-y-6">
@@ -346,12 +498,23 @@ export function ListingDetailClient({
         <Link href="/" className="hover:text-[#124B43] font-medium">
           Home
         </Link>
+        {!isElectronics && verticalConfig && (
+          <>
+            <span>/</span>
+            <Link
+              href={`/?vertical=${verticalConfig.id}`}
+              className="hover:text-[#124B43]"
+            >
+              {verticalConfig.shortLabel}
+            </Link>
+          </>
+        )}
         <span>/</span>
         <Link
-          href={`/?category=${listing.category}`}
+          href={`/?${!isElectronics ? `vertical=${verticalId}&` : ""}category=${listing.category}`}
           className="hover:text-[#124B43]"
         >
-          {CATEGORY_LABEL_MAP[listing.category] || listing.category}
+          {categoryLabel}
         </Link>
         <span>/</span>
         <span className="text-[#172522] font-medium truncate">{listing.title}</span>
@@ -364,10 +527,17 @@ export function ListingDetailClient({
         </div>
       )}
 
+      {verticalConfig && verticalConfig.rolloutStage !== "public" && (
+        <div className="p-3 rounded-xl bg-[#E9F1EE] border border-[#124B43]/25 text-[12px] text-[#124B43]">
+          <strong>Preview ({verticalConfig.rolloutStage === "admin_only" ? "Admin Only" : "Beta"}):</strong>{" "}
+          This listing belongs to the <strong>{verticalConfig.label}</strong> vertical, which is currently staged for review before public rollout.
+        </div>
+      )}
+
       {/* Two-Column Desktop Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
         <div className="lg:col-span-8 space-y-6">
-          {/* Promoted Title & Overview Header (above gallery!) */}
+          {/* Promoted Title & Overview Header */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
               {listing.status !== "ACTIVE" ? (
@@ -390,11 +560,19 @@ export function ListingDetailClient({
                 </span>
               ) : null}
 
-              <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#EFF2EB] text-[#4B5C57]">
-                {listing.conditionGrade}
-              </span>
+              {(verticalId === "properties" || tx !== "SALE") && (
+                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#124B43] text-white">
+                  {TX_LABELS[tx] || tx}
+                </span>
+              )}
+
+              {showConditionGrade && listing.conditionGrade && (
+                <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#EFF2EB] text-[#4B5C57]">
+                  {listing.conditionGrade}
+                </span>
+              )}
               <span className="text-xs font-medium px-2.5 py-0.5 rounded-full brand-pill">
-                Complete Product Specifications
+                Seller-Provided Details
               </span>
             </div>
 
@@ -414,7 +592,7 @@ export function ListingDetailClient({
             </div>
           </div>
 
-          {/* Enhanced Product Gallery with Lightbox */}
+          {/* Product Gallery with Lightbox */}
           <div className="space-y-3">
             <div className="relative card-surface overflow-hidden bg-[#EFF2EB] aspect-[4/3] max-h-[480px] w-full flex items-center justify-center group">
               {activePhoto ? (
@@ -442,7 +620,7 @@ export function ListingDetailClient({
                     <Camera className="w-6 h-6" />
                   </div>
                   <div className="font-heading font-bold text-[#172522]">
-                    {listing.brand} {listing.model}
+                    {listing.brand || listing.model || listing.title}
                   </div>
                   <div className="text-[13px] mt-0.5">
                     No photos uploaded yet — request live photos in chat
@@ -463,7 +641,7 @@ export function ListingDetailClient({
                 </div>
               )}
 
-              {listing.billAvailable && (
+              {showInvoiceButton && (
                 <button
                   type="button"
                   onClick={() => setBillModalOpen(true)}
@@ -506,7 +684,11 @@ export function ListingDetailClient({
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EFF2EB]">
               <div>
                 <h2 className="font-heading text-[20px] font-bold text-[#172522]">
-                  Product Specifications
+                  {verticalId === "properties"
+                    ? "Property Details"
+                    : verticalId === "vehicles"
+                      ? "Vehicle Specifications"
+                      : "Product Specifications"}
                 </h2>
                 <p className="text-[13px] text-[#53615D]">
                   All details below are seller-provided unless explicitly marked verified.
@@ -529,54 +711,59 @@ export function ListingDetailClient({
                   via a 6-digit email OTP. This does <strong>not</strong> represent
                   government ID verification.
                 </div>
+                {verticalId === "properties" && (
+                  <div>
+                    <strong>RERA ID (if shown):</strong> Always seller-declared and not
+                    independently verified by Nivaar. Check directly on your state RERA
+                    portal before transacting.
+                  </div>
+                )}
+                {verticalId === "vehicles" && (
+                  <div>
+                    <strong>Privacy Safeguard:</strong> Full registration plates,
+                    chassis/VIN numbers, and RC documents are never publicly displayed.
+                    Verify original RC &amp; challans in person.
+                  </div>
+                )}
+                {isElectronics && (
+                  <div>
+                    <strong>Invoice Declared / Serial:</strong> Seller-provided reference
+                    only — verify the device and matching invoice independently at meetup.
+                  </div>
+                )}
                 <div>
-                  <strong>Invoice Declared:</strong> Seller indicated an original
-                  purchase invoice exists. Inspect the matching invoice during your
-                  in-person meetup before paying.
-                </div>
-                <div>
-                  <strong>Serial Provided:</strong> Seller entered the last 4
-                  characters as a reference — verify independently on-device at meetup.
-                </div>
-                <div>
-                  <strong>Condition &amp; Specs:</strong> Seller-declared checklist. Nivaar
-                  does not physically inspect devices prior to listing — test screen, ports,
-                  battery, and IMEI at your meetup.
+                  <strong>Condition &amp; Details:</strong> Seller-declared checklist.
+                  Nivaar does not physically inspect items prior to listing.
                 </div>
                 {IS_DEMO && (
                   <div className="pt-1 text-[12px] text-[#4B5C57]">
-                    <strong>Demo note:</strong> Verification badges, reviews, and transaction
-                    counts on this demo site are simulated sample data.
+                    <strong>Demo note:</strong> Verification badges, reviews, and
+                    transaction counts on this demo site are simulated sample data.
                   </div>
                 )}
               </div>
             )}
 
-            <SpecSection
-              title="Core Specifications"
-              tag="Seller-provided"
-              rows={coreRows}
-            />
-            <SpecSection
-              title="Purchase & Ownership"
-              tag="Seller-provided"
-              rows={ownershipRows}
-            />
-            <SpecSection
-              title="Battery & Functional Condition"
-              tag="Seller-reported"
-              rows={conditionRows}
-            />
-            <SpecSection
-              title="Warranty & Accessories"
-              tag="Seller-provided"
-              rows={warrantyRows}
-            />
-            <SpecSection
-              title="Repair History"
-              tag="Disclosed by seller"
-              rows={repairRows}
-            />
+            {isElectronics ? (
+              <>
+                <SpecSection title="Core Specifications" tag="Seller-provided" rows={electronicsCoreRows} />
+                <SpecSection title="Purchase & Ownership" tag="Seller-provided" rows={electronicsOwnershipRows} />
+                <SpecSection title="Battery & Functional Condition" tag="Seller-reported" rows={electronicsConditionRows} />
+                <SpecSection title="Warranty & Accessories" tag="Seller-provided" rows={electronicsWarrantyRows} />
+                <SpecSection title="Repair History" tag="Disclosed by seller" rows={electronicsRepairRows} />
+              </>
+            ) : (
+              <>
+                {["core", "dimensions", "amenities", "ownership", "condition"].map((grp) => (
+                  <SpecSection
+                    key={grp}
+                    title={SPEC_GROUP_TITLES[grp]?.title || grp}
+                    tag={SPEC_GROUP_TITLES[grp]?.tag}
+                    rows={groupedDynamicRows[grp] || []}
+                  />
+                ))}
+              </>
+            )}
 
             <div className="pt-3 border-t border-[#EFF2EB] space-y-1.5">
               <h3 className="font-heading text-[15px] font-bold text-[#172522]">
@@ -593,11 +780,11 @@ export function ListingDetailClient({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-heading text-[18px] font-bold text-[#172522]">
                 {listing.meetupZone
-                  ? "Location & Suggested Meetup Zone"
-                  : "Seller Location"}
+                  ? "Approximate Location & Meetup Zone"
+                  : "Approximate Location"}
               </h2>
               <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full brand-pill">
-                Daylight Exchange Recommended
+                {verticalId === "properties" ? "Exact Door No. Private" : "Daylight Inspection Recommended"}
               </span>
             </div>
             <div className="rounded-[12px] overflow-hidden border border-[#E3E7DF]">
@@ -627,33 +814,37 @@ export function ListingDetailClient({
                   <strong className="text-[#172522]">
                     {listing.locality}, {listing.city}
                   </strong>
-                  {listing.meetupZone
-                    ? ""
-                    : " · Coordinate meetup spot in chat"}
+                  {listing.meetupZone ? "" : " · Coordinate inspection in chat"}
                 </span>
-                <span>Inspect device &amp; bill before paying</span>
+                <span>Verify in person before paying</span>
               </div>
             </div>
           </section>
         </div>
 
-        {/* Right: Sticky Action + Price Estimate + Seller Profile */}
+        {/* Right: Sticky Action + Price Estimate (if supported) + Seller Profile */}
         <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
           <div className="card-surface p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className="price-text text-[28px] font-extrabold text-[#172522] tabular-nums leading-none">
-                    {formatINR(listing.priceInr)}
+                    {formattedPrice}
                   </span>
-                  <span
-                    className={`text-xs font-semibold px-2 py-0.5 rounded-full ${dealTag.cls}`}
-                  >
-                    {dealTag.label}
-                  </span>
+                  {showPriceRange && (
+                    <span
+                      className={`text-xs font-semibold px-2 py-0.5 rounded-full ${dealTag.cls}`}
+                    >
+                      {dealTag.label}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[13px] text-[#53615D] mt-1.5">
-                  {listing.conditionGrade} ·{" "}
+                  {showConditionGrade && listing.conditionGrade
+                    ? `${listing.conditionGrade} · `
+                    : verticalId === "properties"
+                      ? `${TX_LABELS[tx] || tx} · `
+                      : ""}
                   {listing.negotiable ? "Open to offers" : "Firm price"}
                 </div>
               </div>
@@ -666,7 +857,7 @@ export function ListingDetailClient({
                     ? "border-rose-200 bg-rose-50 text-rose-600"
                     : "border-[#E3E7DF] bg-white text-[#53615D] hover:border-rose-200 hover:text-rose-600"
                 }`}
-                aria-label={listing.isSaved ? "Remove from saved" : "Save gadget"}
+                aria-label={listing.isSaved ? "Remove from saved" : "Save listing"}
               >
                 <Heart
                   className={`w-5 h-5 ${listing.isSaved ? "fill-rose-500 text-rose-500" : ""}`}
@@ -674,35 +865,37 @@ export function ListingDetailClient({
               </button>
             </div>
 
-            {/* Fair Price Estimate Box */}
-            <div className="rounded-[12px] bg-[#F7F8F4] border border-[#E3E7DF] p-3.5 space-y-2.5 text-[13px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#172522]">
-                  Estimated Price Range
-                </span>
-                <span className="font-semibold text-[#124B43] tabular-nums">
-                  {formatINR(listing.fairLowInr)} – {formatINR(listing.fairHighInr)}
-                </span>
+            {/* Fair Price Estimate Box — ONLY when vertical supports depreciation estimates */}
+            {showPriceRange && (
+              <div className="rounded-[12px] bg-[#F7F8F4] border border-[#E3E7DF] p-3.5 space-y-2.5 text-[13px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#172522]">
+                    Estimated Price Range
+                  </span>
+                  <span className="font-semibold text-[#124B43] tabular-nums">
+                    {formatINR(listing.fairLowInr)} – {formatINR(listing.fairHighInr)}
+                  </span>
+                </div>
+                <div className="relative h-2 rounded-full bg-[#DCE2D7]">
+                  <div
+                    className="absolute inset-0 rounded-full"
+                    style={{
+                      background:
+                        "linear-gradient(to right, #124B43, #6CA866, #D97706)",
+                    }}
+                  />
+                  <div
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#172522] border-2 border-white shadow-sm"
+                    style={{ left: `${pct}%` }}
+                    aria-label="Asking price position"
+                  />
+                </div>
+                <p className="text-[12px] text-[#53615D] leading-snug">
+                  Source: Benchmark depreciation estimate (limited local transaction data).
+                  Use as a guide only — not a guaranteed market valuation.
+                </p>
               </div>
-              <div className="relative h-2 rounded-full bg-[#DCE2D7]">
-                <div
-                  className="absolute inset-0 rounded-full"
-                  style={{
-                    background:
-                      "linear-gradient(to right, #124B43, #6CA866, #D97706)",
-                  }}
-                />
-                <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#172522] border-2 border-white shadow-sm"
-                  style={{ left: `${pct}%` }}
-                  aria-label="Asking price position"
-                />
-              </div>
-              <p className="text-[12px] text-[#53615D] leading-snug">
-                Source: Benchmark depreciation estimate (limited local transaction data).
-                Use as a guide only — not a guaranteed market valuation.
-              </p>
-            </div>
+            )}
 
             {/* Accurate Verification Chips (Email Verified only for MVP) */}
             <div className="flex flex-wrap gap-1.5 text-[12px] font-medium">
@@ -720,12 +913,12 @@ export function ListingDetailClient({
                   Owner Declared
                 </span>
               )}
-              {listing.billAvailable && (
+              {showInvoiceButton && (
                 <span className="px-2.5 py-1 rounded-full bg-[#EFF2EB] text-[#4B5C57]">
                   Invoice Declared
                 </span>
               )}
-              {listing.imeiMasked && (
+              {isElectronics && listing.imeiMasked && (
                 <span className="px-2.5 py-1 rounded-full bg-[#EFF2EB] text-[#4B5C57]">
                   Serial Provided
                 </span>
@@ -754,7 +947,7 @@ export function ListingDetailClient({
                     }}
                     className="w-full brand-btn py-2.5 rounded-[10px] text-[14px]"
                   >
-                    Make an Offer
+                    {isRentalTx ? "Send Monthly Offer" : "Make an Offer"}
                   </button>
                 ) : (
                   <div className="w-full py-2.5 px-3 rounded-[10px] bg-[#EFF2EB] text-[#53615D] text-[13px] font-medium text-center border border-[#E3E7DF]">
@@ -775,11 +968,7 @@ export function ListingDetailClient({
 
             <div className="pt-3 border-t border-[#EFF2EB] text-[12px] text-[#53615D] flex items-start gap-2 leading-relaxed">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#124B43]" />
-              <span>
-                Meet at CCTV-covered public exchange zones (Metro/Malls). Test screen,
-                ports, battery &amp; serial in person before paying — never scan QR codes
-                or send advance tokens.
-              </span>
+              <span>{safetyCopy}</span>
             </div>
           </div>
 
@@ -843,7 +1032,7 @@ export function ListingDetailClient({
               className="w-full py-2.5 rounded-[10px] border border-[#E3E7DF] bg-white text-[13px] font-medium text-[#53615D] hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition flex items-center justify-center gap-1.5"
             >
               <Flag className="w-3.5 h-3.5" />
-              Report suspected dealer, spam, or scam
+              Report suspected broker/dealer, spam, or scam
             </button>
           )}
         </aside>
@@ -854,10 +1043,10 @@ export function ListingDetailClient({
         <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-sm border-t border-[#E3E7DF] px-4 py-3 flex items-center gap-2.5 shadow-[0_-4px_16px_rgba(23,37,34,0.06)]">
           <div className="min-w-0 pr-1">
             <div className="price-text text-[17px] font-extrabold text-[#172522] tabular-nums leading-tight">
-              {formatINR(listing.priceInr)}
+              {formattedPrice}
             </div>
             <div className="text-[11px] text-[#53615D] truncate">
-              {listing.conditionGrade}
+              {showConditionGrade ? listing.conditionGrade : TX_LABELS[tx] || tx}
             </div>
           </div>
           {listing.status !== "SOLD" && (
@@ -959,7 +1148,7 @@ export function ListingDetailClient({
           >
             <div className="px-5 py-4 border-b border-[#EFF2EB] flex items-center justify-between">
               <h3 className="font-heading text-base font-bold text-[#172522]">
-                Make an Offer
+                {isRentalTx ? "Send Monthly Offer" : "Make an Offer"}
               </h3>
               <button
                 type="button"
@@ -974,11 +1163,13 @@ export function ListingDetailClient({
               <div className="flex justify-between p-3 rounded-[10px] bg-[#F7F8F4]">
                 <span className="text-[#53615D]">Asking price</span>
                 <span className="price-text font-bold text-sm tabular-nums text-[#172522]">
-                  {formatINR(listing.priceInr)}
+                  {formattedPrice}
                 </span>
               </div>
               <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">Your Offer (₹)</span>
+                <span className="font-semibold text-[#172522]">
+                  {isRentalTx ? "Your Monthly Offer (₹/mo)" : "Your Offer (₹)"}
+                </span>
                 <input
                   type="number"
                   min={100}
@@ -989,7 +1180,7 @@ export function ListingDetailClient({
                 />
               </label>
               <label className="space-y-1.5 block">
-                <span className="font-semibold text-[#172522]">Meetup Note</span>
+                <span className="font-semibold text-[#172522]">Note</span>
                 <input
                   value={offerNote}
                   onChange={(e) => setOfferNote(e.target.value)}
@@ -1075,7 +1266,7 @@ export function ListingDetailClient({
         </div>
       )}
 
-      {/* Invoice Status Modal (never leaks personal info or fake verified claim) */}
+      {/* Invoice Status Modal */}
       {billModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="w-full max-w-md card-surface shadow-2xl overflow-hidden">
@@ -1099,16 +1290,18 @@ export function ListingDetailClient({
                   <span className="text-[#124B43]">Redacted for privacy</span>
                 </div>
                 <div>
-                  Device:{" "}
+                  Item:{" "}
                   <strong className="text-[#172522]">
                     {listing.brand} {listing.model}
                   </strong>
                 </div>
-                <div>Spec: {listing.storage}</div>
+                {listing.storage && <div>Spec: {listing.storage}</div>}
                 <div>Purchase Year: {listing.purchaseYear}</div>
-                <div>
-                  Serial / IMEI: {listing.imeiMasked || "Verify on-device at meetup"}
-                </div>
+                {isElectronics && (
+                  <div>
+                    Serial / IMEI: {listing.imeiMasked || "Verify on-device at meetup"}
+                  </div>
+                )}
               </div>
               <p className="text-[12px] text-[#53615D] flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />

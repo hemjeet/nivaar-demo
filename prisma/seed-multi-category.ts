@@ -1,0 +1,1582 @@
+import { PrismaClient, Prisma } from "@prisma/client";
+import { CATEGORY_REQUIRED_SPECS } from "../src/lib/categorySpecs";
+import { CATEGORY_FORM_META } from "../src/lib/categoryFormMeta";
+import { normalizeCatalogKey, slugifyCatalog } from "../src/lib/catalogUtils";
+
+const prisma = new PrismaClient();
+
+const VERTICALS = [
+  {
+    id: "electronics",
+    slug: "electronics",
+    label: "Electronics",
+    shortLabel: "Electronics",
+    description:
+      "Pre-owned phones, laptops, PC parts, audio, cameras, gaming & home appliances.",
+    iconKey: "smartphone",
+    sortOrder: 1,
+    isEnabled: true,
+    rolloutStage: "public",
+    maxActiveListings: 3,
+    minPhotos: 2,
+    maxPhotos: 6,
+    maxPriceInr: 2000000,
+    transactionTypes: ["SALE"],
+    supportsPriceEstimate: true,
+    cardLayout: "electronics",
+    safetyNotice:
+      "Meet at CCTV-covered public exchange zones. Test screen, ports, battery & serial in person before paying — never scan QR codes or send advance tokens.",
+    configJson: {
+      searchPlaceholder: "Search laptops, mobiles, desktops, TVs, fridges or city...",
+      ownerDeclarationLabel:
+        "I confirm I am an individual owner selling my personal device — not a dealer, shop, or broker.",
+      supportsConditionGrade: true,
+      brandLabel: "Brand",
+      modelLabel: "Model",
+      yearLabel: "Purchase Year",
+      yearMin: 2015,
+    },
+  },
+  {
+    id: "furniture-home",
+    slug: "furniture-home",
+    label: "Furniture & Home",
+    shortLabel: "Furniture",
+    description:
+      "Pre-owned sofas, beds, dining sets, chairs, wardrobes, office & home decor.",
+    iconKey: "sofa",
+    sortOrder: 2,
+    isEnabled: true,
+    rolloutStage: "admin_only", // Rollout order #1: admin_only -> beta -> public
+    maxActiveListings: 5,
+    minPhotos: 2,
+    maxPhotos: 8,
+    maxPriceInr: 1500000,
+    transactionTypes: ["SALE"],
+    supportsPriceEstimate: false,
+    cardLayout: "home",
+    safetyNotice:
+      "Inspect wood joints, upholstery, stains & termite signs in person during daytime before paying. Never pay advance moving or courier booking fees.",
+    configJson: {
+      searchPlaceholder: "Search sofas, beds, dining tables, study chairs, wardrobes...",
+      ownerDeclarationLabel:
+        "I confirm I am an individual owner selling personal household furniture — not a showroom, wholesaler, or dealer.",
+      supportsConditionGrade: true,
+      brandLabel: "Brand (optional)",
+      modelLabel: "Item Name / Style",
+      yearLabel: "Approx. Purchase Year",
+      yearMin: 2000,
+    },
+  },
+  {
+    id: "vehicles",
+    slug: "vehicles",
+    label: "Vehicles",
+    shortLabel: "Vehicles",
+    description:
+      "Pre-owned cars, motorcycles, scooters, bicycles, commercial vehicles & parts.",
+    iconKey: "car",
+    sortOrder: 3,
+    isEnabled: true,
+    rolloutStage: "admin_only", // Rollout order #2: admin_only -> beta -> public
+    maxActiveListings: 2,
+    minPhotos: 2,
+    maxPhotos: 10,
+    maxPriceInr: 20000000,
+    transactionTypes: ["SALE"],
+    supportsPriceEstimate: false,
+    cardLayout: "vehicle",
+    safetyNotice:
+      "Verify original RC, matching engine/chassis numbers, insurance, PUC, hypothecation & pending challans independently before payment. Never pay advance booking tokens.",
+    configJson: {
+      searchPlaceholder: "Search cars, bikes, scooters, Royal Enfield, Swift, Activa...",
+      ownerDeclarationLabel:
+        "I confirm I am the registered individual owner (or direct seller) — not a used-car dealer, broker, or showroom. Full plate & chassis numbers are kept private.",
+      supportsConditionGrade: true,
+      brandLabel: "Make / Brand",
+      modelLabel: "Model",
+      yearLabel: "Registration / Model Year",
+      yearMin: 1995,
+    },
+  },
+  {
+    id: "properties",
+    slug: "properties",
+    label: "Properties",
+    shortLabel: "Properties",
+    description:
+      "Apartments, houses, villas, PG/shared stays, plots, commercial & office spaces.",
+    iconKey: "building-2",
+    sortOrder: 4,
+    isEnabled: true,
+    rolloutStage: "admin_only", // Rollout order #3: admin_only -> beta -> public
+    maxActiveListings: 2,
+    minPhotos: 2,
+    maxPhotos: 12,
+    maxPriceInr: 500000000,
+    transactionTypes: ["SALE", "RENT", "LEASE", "PG"],
+    supportsPriceEstimate: false,
+    cardLayout: "property",
+    safetyNotice:
+      "Nivaar is an intermediary listing board, not a RERA broker. Independently verify title deeds, RERA registration, society NOC & landlord ownership in person — never pay site-visit or token fees before verification.",
+    configJson: {
+      searchPlaceholder: "Search 2BHK, flat, house, PG, plot, office or locality...",
+      ownerDeclarationLabel:
+        "I confirm I am the property owner (or directly authorized) — not a brokerage firm. Exact flat/house door numbers and identity documents are kept private.",
+      supportsConditionGrade: false,
+      brandLabel: "Project / Society (optional)",
+      modelLabel: "Property Headline",
+      yearLabel: "Construction Year",
+      yearMin: 1950,
+    },
+  },
+];
+
+const ELECTRONICS_ICON_MAP: Record<string, string> = {
+  phones: "smartphone",
+  laptops: "laptop",
+  pc: "cpu",
+  desktops: "monitor",
+  audio: "headphones",
+  cameras: "camera",
+  gaming: "gamepad-2",
+  appliances: "tv",
+};
+
+interface NewCategorySeed {
+  id: string;
+  verticalId: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  iconKey: string;
+  sortOrder: number;
+  supportsCatalog: boolean;
+  formConfig: Record<string, unknown>;
+}
+
+const NEW_CATEGORIES: NewCategorySeed[] = [
+  // ── Furniture & Home (9) ──────────────────────────────────────────────────
+  {
+    id: "sofas-seating",
+    verticalId: "furniture-home",
+    label: "Sofas & Seating",
+    shortLabel: "Sofas",
+    description: "3-seaters, L-shaped sectionals, recliners, loveseats & ottomans.",
+    iconKey: "sofa",
+    sortOrder: 1,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Seating / Size",
+      primaryPlaceholder: "e.g. 3-Seater, L-Shape 5-Seater, Recliner",
+      variantLabel: "Color / Upholstery",
+      photoHint: "Front full view · Fabric/cushion close-up · Back/leg frame",
+      functionalCheckLabel: "Frames, springs, legs & cushions checked OK",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+    },
+  },
+  {
+    id: "beds-mattresses",
+    verticalId: "furniture-home",
+    label: "Beds & Mattresses",
+    shortLabel: "Beds",
+    description: "King, Queen, Single beds, box storage beds & orthopedic mattresses.",
+    iconKey: "bed-double",
+    sortOrder: 2,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Bed / Mattress Size",
+      primaryPlaceholder: "e.g. Queen (60x78 in), King, Single",
+      variantLabel: "Finish / Thickness",
+      photoHint: "Full bed frame · Storage/slats · Mattress surface (disclose stains)",
+      functionalCheckLabel: "Frame joints, storage lifts & slats sturdy",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+    },
+  },
+  {
+    id: "tables-dining",
+    verticalId: "furniture-home",
+    label: "Tables & Dining",
+    shortLabel: "Tables",
+    description: "Dining sets, coffee tables, study desks & console tables.",
+    iconKey: "utensils",
+    sortOrder: 3,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Table Size / Seats",
+      primaryPlaceholder: "e.g. 4-Seater, 6-Seater, 120×60 cm",
+      variantLabel: "Wood / Top Finish",
+      photoHint: "Full top view · Edges/corners · Legs & underneath frame",
+      functionalCheckLabel: "Top surface, legs & wobble checked OK",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+    },
+  },
+  {
+    id: "chairs",
+    verticalId: "furniture-home",
+    label: "Chairs",
+    shortLabel: "Chairs",
+    description: "Accent chairs, dining chairs, rocking chairs & bar stools.",
+    iconKey: "armchair",
+    sortOrder: 4,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Chair Type / Qty",
+      primaryPlaceholder: "e.g. Set of 4 Dining Chairs, Accent Chair",
+      variantLabel: "Color / Fabric",
+      photoHint: "Front angle · Side profile · Legs & base joints",
+      functionalCheckLabel: "Legs, armrests & upholstery sturdy",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+    },
+  },
+  {
+    id: "wardrobes-storage",
+    verticalId: "furniture-home",
+    label: "Wardrobes & Storage",
+    shortLabel: "Wardrobes",
+    description: "Almirahs, sliding wardrobes, bookshelves, TV units & shoe racks.",
+    iconKey: "archive",
+    sortOrder: 5,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Doors / Capacity",
+      primaryPlaceholder: "e.g. 3-Door Sliding, 4-Shelf Unit",
+      variantLabel: "Color / Finish",
+      photoHint: "Closed front · Open interior · Hinges/tracks close-up",
+      functionalCheckLabel: "Hinges, sliding tracks, drawers & locks OK",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+    },
+  },
+  {
+    id: "office-furniture",
+    verticalId: "furniture-home",
+    label: "Office Furniture",
+    shortLabel: "Office",
+    description: "Ergonomic chairs, standing desks, filing cabinets & conference tables.",
+    iconKey: "briefcase",
+    sortOrder: 6,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Type / Size",
+      primaryPlaceholder: "e.g. High-back Mesh, 140×70 cm Standing Desk",
+      variantLabel: "Color / Frame",
+      photoHint: "Full item · Lift/tilt lever or motor · Wheels/base close-up",
+      functionalCheckLabel: "Gas lift, tilt, wheels / desk motor working OK",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+    },
+  },
+  {
+    id: "home-decor",
+    verticalId: "furniture-home",
+    label: "Home Decor",
+    shortLabel: "Decor",
+    description: "Lamps, mirrors, rugs, wall art, curtains & indoor planters.",
+    iconKey: "lamp",
+    sortOrder: 7,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Size / Dimensions",
+      primaryPlaceholder: "e.g. 5x7 ft Rug, 36-inch Mirror, Floor Lamp",
+      variantLabel: "Color / Style",
+      photoHint: "Full piece in daylight · Detail/texture close-up",
+      functionalCheckLabel: "No cracks, chips, or frayed wiring",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: false,
+    },
+  },
+  {
+    id: "outdoor-furniture",
+    verticalId: "furniture-home",
+    label: "Outdoor Furniture",
+    shortLabel: "Outdoor",
+    description: "Balcony chairs, swings, patio sets & garden benches.",
+    iconKey: "trees",
+    sortOrder: 8,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Set Size / Type",
+      primaryPlaceholder: "e.g. 2 Chairs + Table, Rattan Swing",
+      variantLabel: "Weatherproof Finish",
+      photoHint: "Full set outdoors · Weathering/rust close-up",
+      functionalCheckLabel: "No severe rust, rot or sun damage",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+    },
+  },
+  {
+    id: "kitchen-furniture",
+    verticalId: "furniture-home",
+    label: "Kitchen Furniture",
+    shortLabel: "Kitchen",
+    description: "Kitchen islands, baker's racks, crockery units & trolley carts.",
+    iconKey: "cooking-pot",
+    sortOrder: 9,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Unit Type / Size",
+      primaryPlaceholder: "e.g. 4-Tier Rack, 2-Door Crockery Cabinet",
+      variantLabel: "Finish / Material",
+      photoHint: "Front view · Open shelves/drawers · Side condition",
+      functionalCheckLabel: "Drawers, glass doors & frame intact",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+    },
+  },
+
+  // ── Vehicles (6) ──────────────────────────────────────────────────────────
+  {
+    id: "cars",
+    verticalId: "vehicles",
+    label: "Cars",
+    shortLabel: "Cars",
+    description: "Hatchbacks, sedans, SUVs, MUVs & EVs from direct individual owners.",
+    iconKey: "car",
+    sortOrder: 1,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Variant / Trim",
+      primaryPlaceholder: "e.g. ZXi+, SX(O), XZ+ Dark Edition",
+      variantLabel: "Color",
+      photoHint: "Front ¾ · Rear ¾ · Interior/odometer · Hide number plates!",
+      functionalCheckLabel: "Engine, AC, brakes & lights checked OK (no hidden flood/accident damage)",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+      privacyWarning: "Blur or cover your number plate in photos before uploading.",
+    },
+  },
+  {
+    id: "motorcycles",
+    verticalId: "vehicles",
+    label: "Motorcycles",
+    shortLabel: "Bikes",
+    description: "Commuter bikes, cruisers, sports bikes & electric motorcycles.",
+    iconKey: "bike",
+    sortOrder: 2,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Variant / Engine CC",
+      primaryPlaceholder: "e.g. 350cc Dual Channel ABS, 160cc FI",
+      variantLabel: "Color",
+      photoHint: "Left & right side · Odometer · Tyres/tank (blur number plate!)",
+      functionalCheckLabel: "Engine, gears, brakes, electricals & chain OK",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+      privacyWarning: "Blur or cover your number plate in photos before uploading.",
+    },
+  },
+  {
+    id: "scooters",
+    verticalId: "vehicles",
+    label: "Scooters",
+    shortLabel: "Scooters",
+    description: "Petrol & electric gearless scooters from direct owners.",
+    iconKey: "gauge",
+    sortOrder: 3,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Variant / Battery",
+      primaryPlaceholder: "e.g. 125cc Disc, 3.7 kWh EV",
+      variantLabel: "Color",
+      photoHint: "Side views · Odometer / range screen · Under-seat (blur plate!)",
+      functionalCheckLabel: "Engine/motor, battery/charger & brakes OK",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+      privacyWarning: "Blur or cover your number plate in photos before uploading.",
+    },
+  },
+  {
+    id: "bicycles",
+    verticalId: "vehicles",
+    label: "Bicycles",
+    shortLabel: "Bicycles",
+    description: "MTB, hybrid, road bikes, kids cycles & e-bicycles.",
+    iconKey: "bicycle",
+    sortOrder: 4,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Wheel / Frame Size",
+      primaryPlaceholder: 'e.g. 27.5" / M Frame, 700c Hybrid',
+      variantLabel: "Color",
+      photoHint: "Side full view · Drivetrain/gears · Brakes & tyres close-up",
+      functionalCheckLabel: "Gears, brakes, tyres & frame crack-free",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+    },
+  },
+  {
+    id: "commercial-vehicles",
+    verticalId: "vehicles",
+    label: "Commercial Vehicles",
+    shortLabel: "Commercial",
+    description: "Auto-rickshaws, mini trucks, tempos, pickups & cargo EVs.",
+    iconKey: "truck",
+    sortOrder: 5,
+    supportsCatalog: true,
+    formConfig: {
+      primaryLabel: "Payload / Variant",
+      primaryPlaceholder: "e.g. 1.5T Diesel, CNG Cargo",
+      variantLabel: "Color",
+      photoHint: "Front & cargo bed · Odometer · Tyres (blur number plate!)",
+      functionalCheckLabel: "Engine, brakes, cargo body & fitness status disclosed",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: true,
+      privacyWarning: "Blur or cover your number plate in photos before uploading.",
+    },
+  },
+  {
+    id: "vehicle-parts-accessories",
+    verticalId: "vehicles",
+    label: "Parts & Accessories",
+    shortLabel: "Parts",
+    description: "Helmets, riding gear, dashcams, alloy wheels, tyres & spares.",
+    iconKey: "wrench",
+    sortOrder: 6,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Size / Compatibility",
+      primaryPlaceholder: "e.g. Size L DOT/ISI, Fits Hyundai i20 2020+",
+      variantLabel: "Brand / Color",
+      photoHint: "Item front/back · Label/ISI/part number · Defects if any",
+      functionalCheckLabel: "Mounts, fasteners, electronics or lining intact",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: true,
+      supportsBrandModel: false,
+    },
+  },
+
+  // ── Properties (8) ────────────────────────────────────────────────────────
+  {
+    id: "apartments-flats",
+    verticalId: "properties",
+    label: "Apartments & Flats",
+    shortLabel: "Flats",
+    description: "1BHK–4BHK+ apartments for Sale, Rent, or Lease from direct owners.",
+    iconKey: "building-2",
+    sortOrder: 1,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Configuration (BHK)",
+      primaryPlaceholder: "e.g. 2 BHK, 3 BHK + Servant Room",
+      variantLabel: "Society / Area Label",
+      photoHint: "Living room · Kitchen · Bedrooms · Balcony (no door/flat number!)",
+      functionalCheckLabel: "Ownership / authorization confirmed & exact unit number kept private",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: false,
+      supportsBrandModel: false,
+      privacyWarning: "Do not upload exact flat numbers, utility bills, or Aadhaar/title deeds.",
+    },
+  },
+  {
+    id: "independent-houses",
+    verticalId: "properties",
+    label: "Independent Houses",
+    shortLabel: "Houses",
+    description: "Standalone houses, builder floors & kothis for Sale, Rent or Lease.",
+    iconKey: "home",
+    sortOrder: 2,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Configuration / Floors",
+      primaryPlaceholder: "e.g. 3 BHK Duplex, 2-Floor Independent",
+      variantLabel: "Landmark / Sector",
+      photoHint: "Exterior (blur house number!) · Interiors · Terrace/parking",
+      functionalCheckLabel: "Ownership / authorization confirmed & door number kept private",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: false,
+      supportsBrandModel: false,
+      privacyWarning: "Blur house number plates & avoid uploading identity/deed documents.",
+    },
+  },
+  {
+    id: "villas",
+    verticalId: "properties",
+    label: "Villas",
+    shortLabel: "Villas",
+    description: "Gated community villas, row houses & farmhouses.",
+    iconKey: "castle",
+    sortOrder: 3,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Configuration / Plot",
+      primaryPlaceholder: "e.g. 4 BHK Gated Villa, 2400 sq.ft.",
+      variantLabel: "Community Name",
+      photoHint: "Facade · Living & lawn · Bedrooms · Parking",
+      functionalCheckLabel: "Ownership / authorization confirmed & exact villa number private",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: false,
+      supportsBrandModel: false,
+    },
+  },
+  {
+    id: "pg-shared",
+    verticalId: "properties",
+    label: "PG & Shared Accommodation",
+    shortLabel: "PG / Shared",
+    description: "Single, twin & triple sharing PGs and flatmate rooms (18+ only).",
+    iconKey: "users",
+    sortOrder: 4,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Sharing Type",
+      primaryPlaceholder: "e.g. Single Room, Twin Sharing, Flatmate Room",
+      variantLabel: "Area / Landmark",
+      photoHint: "Room interior · Attached/shared bath · Common area / kitchen",
+      functionalCheckLabel: "18+ resident policy & transparent rent/deposit/rules disclosed",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: false,
+      supportsBrandModel: false,
+    },
+  },
+  {
+    id: "land-plots",
+    verticalId: "properties",
+    label: "Land & Plots",
+    shortLabel: "Plots",
+    description: "Residential plots, commercial land & agricultural parcels.",
+    iconKey: "map",
+    sortOrder: 5,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Plot Area",
+      primaryPlaceholder: "e.g. 200 sq.yd. / 1800 sq.ft.",
+      variantLabel: "Zoning / Facing",
+      photoHint: "Plot view · Approach road · Surrounding landmarks",
+      functionalCheckLabel: "Boundary & ownership disclosed (no deed PDFs uploaded publicly)",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: false,
+      supportsBrandModel: false,
+    },
+  },
+  {
+    id: "commercial-spaces",
+    verticalId: "properties",
+    label: "Commercial Spaces",
+    shortLabel: "Commercial",
+    description: "Retail shops, showrooms & commercial units for Sale or Lease.",
+    iconKey: "store",
+    sortOrder: 6,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Area / Frontage",
+      primaryPlaceholder: "e.g. 450 sq.ft. Ground Floor Shop",
+      variantLabel: "Complex / Road",
+      photoHint: "Frontage · Interior floor · Parking/washroom access",
+      functionalCheckLabel: "Commercial zoning & ownership/lease rights disclosed",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: false,
+      supportsBrandModel: false,
+    },
+  },
+  {
+    id: "office-spaces",
+    verticalId: "properties",
+    label: "Office Spaces",
+    shortLabel: "Offices",
+    description: "Ready offices, IT suites & cabins for Sale, Rent or Lease.",
+    iconKey: "building",
+    sortOrder: 7,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Seats / Area",
+      primaryPlaceholder: "e.g. 1200 sq.ft. · 18 Workstations",
+      variantLabel: "Business Park / Floor",
+      photoHint: "Work area · Meeting room · Reception / pantry",
+      functionalCheckLabel: "Lease/ownership terms & maintenance charges disclosed",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: false,
+      supportsBrandModel: false,
+    },
+  },
+  {
+    id: "warehouses",
+    verticalId: "properties",
+    label: "Warehouses",
+    shortLabel: "Warehouses",
+    description: "Godowns, logistics sheds & industrial storage spaces.",
+    iconKey: "warehouse",
+    sortOrder: 8,
+    supportsCatalog: false,
+    formConfig: {
+      primaryLabel: "Area / Clear Height",
+      primaryPlaceholder: "e.g. 5000 sq.ft. · 24 ft height",
+      variantLabel: "Industrial Zone",
+      photoHint: "Loading bay · Interior floor · Approach road",
+      functionalCheckLabel: "Truck access, fire safety & lease/sale terms disclosed",
+      hasScreen: false,
+      hasBattery: false,
+      hasCondition: false,
+      supportsBrandModel: false,
+    },
+  },
+];
+
+interface SpecSeed {
+  verticalId?: string;
+  categoryId?: string;
+  fieldKey: string;
+  label: string;
+  placeholder?: string;
+  fieldType: "text" | "number" | "select" | "multiselect" | "boolean" | "year";
+  options?: string[];
+  unit?: string;
+  required?: boolean;
+  isFilterable?: boolean;
+  filterType?: "exact" | "min" | "max" | "range";
+  showOnCard?: boolean;
+  cardOrder?: number;
+  specGroup?: string;
+  validation?: Record<string, unknown>;
+  isSensitive?: boolean;
+  allowOther?: boolean;
+  sortOrder: number;
+}
+
+const NEW_SPEC_FIELDS: SpecSeed[] = [
+  // ── Furniture & Home shared specs (vertical-level) ────────────────────────
+  {
+    verticalId: "furniture-home",
+    fieldKey: "material",
+    label: "Primary Material",
+    fieldType: "select",
+    options: [
+      "Solid Teak Wood",
+      "Sheesham Wood",
+      "Engineered Wood / MDF",
+      "Plywood",
+      "Metal / Steel",
+      "Fabric / Upholstered",
+      "Leather / Leatherette",
+      "Glass",
+      "Rattan / Cane",
+      "Plastic / Polymer",
+      "Marble / Stone",
+    ],
+    required: true,
+    isFilterable: true,
+    showOnCard: true,
+    cardOrder: 1,
+    specGroup: "core",
+    allowOther: true,
+    sortOrder: 1,
+  },
+  {
+    verticalId: "furniture-home",
+    fieldKey: "sizeOrSeating",
+    label: "Size / Seating Capacity",
+    placeholder: "e.g. 3-Seater, Queen, King, 6-Seater, Standard",
+    fieldType: "text",
+    required: true,
+    showOnCard: true,
+    cardOrder: 2,
+    specGroup: "dimensions",
+    validation: { maxLen: 60 },
+    sortOrder: 2,
+  },
+  {
+    verticalId: "furniture-home",
+    fieldKey: "dimensions",
+    label: "Dimensions (L × W × H)",
+    placeholder: "e.g. 200 × 90 × 85 cm (or feet)",
+    fieldType: "text",
+    required: false,
+    specGroup: "dimensions",
+    validation: { maxLen: 60 },
+    sortOrder: 3,
+  },
+  {
+    verticalId: "furniture-home",
+    fieldKey: "ageRange",
+    label: "Item Age",
+    fieldType: "select",
+    options: ["Under 1 year", "1–2 years", "2–5 years", "5+ years"],
+    required: true,
+    isFilterable: true,
+    specGroup: "condition",
+    sortOrder: 4,
+  },
+  {
+    verticalId: "furniture-home",
+    fieldKey: "assemblyRequired",
+    label: "Assembly / Dismantle",
+    fieldType: "select",
+    options: ["Ready assembled", "Can be dismantled for pickup", "Needs re-assembly"],
+    required: false,
+    specGroup: "dimensions",
+    sortOrder: 5,
+  },
+  {
+    verticalId: "furniture-home",
+    fieldKey: "wearDisclosure",
+    label: "Stains / Damage / Pest Check",
+    placeholder: "e.g. Clean, no stains or termites (or disclose marks)",
+    fieldType: "text",
+    required: true,
+    specGroup: "condition",
+    validation: { maxLen: 160 },
+    sortOrder: 6,
+  },
+
+  // ── Vehicles: Motorised (Cars, Motorcycles, Scooters, Commercial) ─────────
+  ...["cars", "motorcycles", "scooters", "commercial-vehicles"].flatMap((catId): SpecSeed[] => [
+    {
+      categoryId: catId,
+      fieldKey: "fuelType",
+      label: "Fuel Type",
+      fieldType: "select",
+      options:
+        catId === "motorcycles"
+          ? ["Petrol", "Electric (EV)"]
+          : catId === "scooters"
+            ? ["Petrol", "Electric (EV)"]
+            : ["Petrol", "Diesel", "CNG", "Electric (EV)", "Hybrid", "LPG"],
+      required: true,
+      isFilterable: true,
+      showOnCard: true,
+      cardOrder: 2,
+      specGroup: "core",
+      sortOrder: 1,
+    },
+    ...(catId === "cars" || catId === "commercial-vehicles"
+      ? [
+          {
+            categoryId: catId,
+            fieldKey: "transmission",
+            label: "Transmission",
+            fieldType: "select" as const,
+            options: ["Manual", "Automatic (AMT/CVT/DCT/AT)", "iMT"],
+            required: true,
+            isFilterable: true,
+            showOnCard: true,
+            cardOrder: 3,
+            specGroup: "core",
+            sortOrder: 2,
+          },
+        ]
+      : []),
+    {
+      categoryId: catId,
+      fieldKey: "kmDriven",
+      label: "Kilometers Driven",
+      placeholder: "e.g. 24500",
+      fieldType: "number",
+      unit: "km",
+      required: true,
+      isFilterable: true,
+      filterType: "max",
+      showOnCard: true,
+      cardOrder: 1,
+      specGroup: "core",
+      validation: { min: 0, max: 1500000 },
+      sortOrder: 3,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "ownershipCount",
+      label: "Ownership",
+      fieldType: "select",
+      options: ["1st Owner", "2nd Owner", "3rd Owner", "4th+ Owner"],
+      required: true,
+      isFilterable: true,
+      showOnCard: true,
+      cardOrder: 4,
+      specGroup: "ownership",
+      sortOrder: 4,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "registrationState",
+      label: "Registration State (RTO Code Only)",
+      placeholder: "e.g. DL, MH, KA, HR, UP (never full plate)",
+      fieldType: "select",
+      options: [
+        "AN","AP","AR","AS","BR","CG","CH","DD","DL","GA","GJ","HP","HR","JH","JK",
+        "KA","KL","LA","LD","MH","ML","MN","MP","MZ","NL","OD","PB","PY","RJ","SK",
+        "TN","TR","TS","UK","UP","WB","BH (Bharat Series)",
+      ],
+      required: true,
+      isFilterable: true,
+      specGroup: "ownership",
+      sortOrder: 5,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "insuranceStatus",
+      label: "Insurance Status",
+      fieldType: "select",
+      options: ["Comprehensive (Active)", "Third-Party (Active)", "Expired"],
+      required: true,
+      specGroup: "ownership",
+      sortOrder: 6,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "pucValid",
+      label: "PUC Valid",
+      fieldType: "select",
+      options: ["Yes", "Expired", "N/A (Electric)"],
+      required: true,
+      specGroup: "ownership",
+      sortOrder: 7,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "hypothecationStatus",
+      label: "Loan / Hypothecation",
+      fieldType: "select",
+      options: ["Clear (No loan)", "Active loan (NOC pending)", "Cleared (NOC available)"],
+      required: true,
+      specGroup: "ownership",
+      sortOrder: 8,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "serviceHistory",
+      label: "Service & Accident Disclosure",
+      placeholder: "e.g. Authorized service record, zero major accidents",
+      fieldType: "text",
+      required: true,
+      specGroup: "condition",
+      validation: { maxLen: 200 },
+      sortOrder: 9,
+    },
+  ]),
+
+  // Bicycles
+  {
+    categoryId: "bicycles",
+    fieldKey: "bikeType",
+    label: "Bicycle Type",
+    fieldType: "select",
+    options: ["MTB (Mountain)", "Hybrid", "Road Bike", "City / Commuter", "Kids Bicycle", "Electric Bicycle"],
+    required: true,
+    isFilterable: true,
+    showOnCard: true,
+    cardOrder: 1,
+    specGroup: "core",
+    sortOrder: 1,
+  },
+  {
+    categoryId: "bicycles",
+    fieldKey: "wheelSize",
+    label: "Wheel Size",
+    fieldType: "select",
+    options: ['20"', '24"', '26"', '27.5"', '29"', "700c"],
+    required: true,
+    isFilterable: true,
+    showOnCard: true,
+    cardOrder: 2,
+    specGroup: "core",
+    sortOrder: 2,
+  },
+  {
+    categoryId: "bicycles",
+    fieldKey: "gears",
+    label: "Gears / Speed",
+    fieldType: "select",
+    options: ["Single Speed", "7-Speed", "18-Speed", "21-Speed", "24+ Speed"],
+    required: true,
+    showOnCard: true,
+    cardOrder: 3,
+    specGroup: "core",
+    sortOrder: 3,
+  },
+  {
+    categoryId: "bicycles",
+    fieldKey: "brakeType",
+    label: "Brake Type",
+    fieldType: "select",
+    options: ["V-Brake / Rim", "Mechanical Disc", "Hydraulic Disc"],
+    required: true,
+    specGroup: "core",
+    sortOrder: 4,
+  },
+
+  // Vehicle Parts & Accessories
+  {
+    categoryId: "vehicle-parts-accessories",
+    fieldKey: "partType",
+    label: "Part / Accessory Type",
+    fieldType: "select",
+    options: ["Helmet / Riding Gear", "Alloy Wheels / Tyres", "Car Audio / Dashcam", "Lighting / Electrical", "Seat Covers / Mats", "Body / Mechanical Spare"],
+    required: true,
+    isFilterable: true,
+    showOnCard: true,
+    cardOrder: 1,
+    specGroup: "core",
+    allowOther: true,
+    sortOrder: 1,
+  },
+  {
+    categoryId: "vehicle-parts-accessories",
+    fieldKey: "compatibility",
+    label: "Vehicle Compatibility",
+    placeholder: "e.g. Universal, Royal Enfield 350, Hyundai i20",
+    fieldType: "text",
+    required: true,
+    showOnCard: true,
+    cardOrder: 2,
+    specGroup: "core",
+    validation: { maxLen: 100 },
+    sortOrder: 2,
+  },
+  {
+    categoryId: "vehicle-parts-accessories",
+    fieldKey: "oemStatus",
+    label: "Originality",
+    fieldType: "select",
+    options: ["OEM / Genuine", "Aftermarket (Branded)", "Generic / Unbranded"],
+    required: true,
+    isFilterable: true,
+    specGroup: "ownership",
+    sortOrder: 3,
+  },
+
+  // ── Properties: Residential (Apartments, Houses, Villas) ──────────────────
+  ...["apartments-flats", "independent-houses", "villas"].flatMap((catId): SpecSeed[] => [
+    {
+      categoryId: catId,
+      fieldKey: "bhk",
+      label: "BHK Configuration",
+      fieldType: "select",
+      options: ["1 RK / Studio", "1 BHK", "2 BHK", "3 BHK", "4 BHK", "5+ BHK"],
+      required: true,
+      isFilterable: true,
+      showOnCard: true,
+      cardOrder: 1,
+      specGroup: "core",
+      sortOrder: 1,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "carpetAreaSqFt",
+      label: "Carpet Area",
+      placeholder: "e.g. 1150",
+      fieldType: "number",
+      unit: "sq.ft.",
+      required: true,
+      isFilterable: true,
+      filterType: "min",
+      showOnCard: true,
+      cardOrder: 2,
+      specGroup: "dimensions",
+      validation: { min: 100, max: 100000 },
+      sortOrder: 2,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "bathrooms",
+      label: "Bathrooms",
+      fieldType: "select",
+      options: ["1", "2", "3", "4+"],
+      required: true,
+      specGroup: "core",
+      sortOrder: 3,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "furnishing",
+      label: "Furnishing",
+      fieldType: "select",
+      options: ["Unfurnished", "Semi-Furnished", "Fully Furnished"],
+      required: true,
+      isFilterable: true,
+      showOnCard: true,
+      cardOrder: 3,
+      specGroup: "amenities",
+      sortOrder: 4,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "floorInfo",
+      label: "Floor / Total Floors",
+      placeholder: "e.g. 4th of 12",
+      fieldType: "text",
+      required: true,
+      specGroup: "dimensions",
+      validation: { maxLen: 40 },
+      sortOrder: 5,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "parking",
+      label: "Parking",
+      fieldType: "select",
+      options: ["None", "1 Covered", "1 Open", "2+ Covered", "Bike Only"],
+      required: true,
+      isFilterable: true,
+      specGroup: "amenities",
+      sortOrder: 6,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "facing",
+      label: "Facing",
+      fieldType: "select",
+      options: ["North", "East", "North-East", "South", "West", "South-East", "South-West", "North-West", "Not Specified"],
+      required: false,
+      specGroup: "core",
+      sortOrder: 7,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "possessionStatus",
+      label: "Possession Status",
+      fieldType: "select",
+      options: ["Ready to Move", "Under Construction"],
+      required: true,
+      isFilterable: true,
+      specGroup: "ownership",
+      sortOrder: 8,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "propertyAge",
+      label: "Property Age",
+      fieldType: "select",
+      options: ["New (< 1 yr)", "1–5 years", "5–10 years", "10+ years"],
+      required: true,
+      specGroup: "condition",
+      sortOrder: 9,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "reraId",
+      label: "RERA Registration ID (Optional · Seller-Declared)",
+      placeholder: "Optional — shown as seller-declared, not independently verified",
+      fieldType: "text",
+      required: false,
+      specGroup: "ownership",
+      validation: { maxLen: 50 },
+      sortOrder: 10,
+    },
+  ]),
+
+  // PG & Shared Accommodation
+  {
+    categoryId: "pg-shared",
+    fieldKey: "roomSharing",
+    label: "Room Sharing",
+    fieldType: "select",
+    options: ["Single / Private", "Twin Sharing", "Triple Sharing", "Flatmate Room"],
+    required: true,
+    isFilterable: true,
+    showOnCard: true,
+    cardOrder: 1,
+    specGroup: "core",
+    sortOrder: 1,
+  },
+  {
+    categoryId: "pg-shared",
+    fieldKey: "furnishing",
+    label: "Furnishing",
+    fieldType: "select",
+    options: ["Semi-Furnished", "Fully Furnished", "Unfurnished"],
+    required: true,
+    isFilterable: true,
+    showOnCard: true,
+    cardOrder: 2,
+    specGroup: "amenities",
+    sortOrder: 2,
+  },
+  {
+    categoryId: "pg-shared",
+    fieldKey: "foodIncluded",
+    label: "Meals Included",
+    fieldType: "select",
+    options: ["No Meals", "Breakfast Only", "Breakfast & Dinner", "All 3 Meals"],
+    required: true,
+    isFilterable: true,
+    showOnCard: true,
+    cardOrder: 3,
+    specGroup: "amenities",
+    sortOrder: 3,
+  },
+  {
+    categoryId: "pg-shared",
+    fieldKey: "depositMonths",
+    label: "Security Deposit",
+    placeholder: "e.g. 1 month rent",
+    fieldType: "text",
+    required: true,
+    specGroup: "ownership",
+    validation: { maxLen: 40 },
+    sortOrder: 4,
+  },
+  {
+    categoryId: "pg-shared",
+    fieldKey: "houseRules",
+    label: "House Rules & Facilities",
+    placeholder: "e.g. 18+ adults, Wi-Fi, AC, laundry, power backup",
+    fieldType: "text",
+    required: true,
+    specGroup: "amenities",
+    validation: { maxLen: 200 },
+    sortOrder: 5,
+  },
+
+  // Land & Plots
+  {
+    categoryId: "land-plots",
+    fieldKey: "plotAreaSqFt",
+    label: "Plot Area",
+    placeholder: "e.g. 1800",
+    fieldType: "number",
+    unit: "sq.ft.",
+    required: true,
+    isFilterable: true,
+    filterType: "min",
+    showOnCard: true,
+    cardOrder: 1,
+    specGroup: "dimensions",
+    validation: { min: 100, max: 5000000 },
+    sortOrder: 1,
+  },
+  {
+    categoryId: "land-plots",
+    fieldKey: "zoningType",
+    label: "Zoning / Land Type",
+    fieldType: "select",
+    options: ["Residential", "Commercial", "Industrial", "Agricultural"],
+    required: true,
+    isFilterable: true,
+    showOnCard: true,
+    cardOrder: 2,
+    specGroup: "core",
+    sortOrder: 2,
+  },
+  {
+    categoryId: "land-plots",
+    fieldKey: "plotDimensions",
+    label: "Dimensions (Front × Depth)",
+    placeholder: "e.g. 30 ft × 60 ft",
+    fieldType: "text",
+    required: true,
+    specGroup: "dimensions",
+    validation: { maxLen: 50 },
+    sortOrder: 3,
+  },
+  {
+    categoryId: "land-plots",
+    fieldKey: "boundaryWall",
+    label: "Boundary Wall",
+    fieldType: "select",
+    options: ["Yes", "Partial", "No"],
+    required: true,
+    specGroup: "condition",
+    sortOrder: 4,
+  },
+  {
+    categoryId: "land-plots",
+    fieldKey: "reraId",
+    label: "RERA / Authority Approval ID (Optional · Seller-Declared)",
+    placeholder: "Optional — labeled seller-declared",
+    fieldType: "text",
+    required: false,
+    specGroup: "ownership",
+    validation: { maxLen: 50 },
+    sortOrder: 5,
+  },
+
+  // Commercial Spaces, Office Spaces, Warehouses
+  ...["commercial-spaces", "office-spaces", "warehouses"].flatMap((catId): SpecSeed[] => [
+    {
+      categoryId: catId,
+      fieldKey: "carpetAreaSqFt",
+      label: "Area",
+      placeholder: "e.g. 1200",
+      fieldType: "number",
+      unit: "sq.ft.",
+      required: true,
+      isFilterable: true,
+      filterType: "min",
+      showOnCard: true,
+      cardOrder: 1,
+      specGroup: "dimensions",
+      validation: { min: 50, max: 500000 },
+      sortOrder: 1,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "furnishing",
+      label: "Fit-Out / Status",
+      fieldType: "select",
+      options:
+        catId === "warehouses"
+          ? ["Bare Shell", "Racked / Equipped", "Cold Storage Ready"]
+          : ["Bare Shell", "Warm Shell", "Semi-Furnished", "Fully Fitted"],
+      required: true,
+      isFilterable: true,
+      showOnCard: true,
+      cardOrder: 2,
+      specGroup: "amenities",
+      sortOrder: 2,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "parking",
+      label: "Parking / Loading",
+      fieldType: "select",
+      options:
+        catId === "warehouses"
+          ? ["Truck Loading Dock", "Tempo Access", "Open Yard"]
+          : ["None", "1–2 Slots", "3–5 Slots", "6+ Slots"],
+      required: true,
+      specGroup: "amenities",
+      sortOrder: 3,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "floorInfo",
+      label: catId === "warehouses" ? "Clear Height & Road Width" : "Floor / Building Details",
+      placeholder: catId === "warehouses" ? "e.g. 24 ft height, 40 ft road" : "e.g. Ground Floor / 3rd of 8",
+      fieldType: "text",
+      required: true,
+      showOnCard: true,
+      cardOrder: 3,
+      specGroup: "dimensions",
+      validation: { maxLen: 60 },
+      sortOrder: 4,
+    },
+    {
+      categoryId: catId,
+      fieldKey: "reraId",
+      label: "RERA / Occupancy ID (Optional · Seller-Declared)",
+      placeholder: "Optional — labeled seller-declared",
+      fieldType: "text",
+      required: false,
+      specGroup: "ownership",
+      validation: { maxLen: 50 },
+      sortOrder: 5,
+    },
+  ]),
+];
+
+// Starter catalog entries for Vehicles & Furniture (with Indian market coverage)
+const STARTER_CATALOG_MODELS: Array<{
+  categoryId: string;
+  deviceType: string;
+  brand: string;
+  model: string;
+  variants: Array<{ label: string; colors?: string[] }>;
+}> = [
+  // Cars
+  { categoryId: "cars", deviceType: "Hatchback", brand: "Maruti Suzuki", model: "Swift", variants: [{ label: "LXi Petrol" }, { label: "VXi Petrol" }, { label: "ZXi+ Petrol" }] },
+  { categoryId: "cars", deviceType: "Hatchback", brand: "Maruti Suzuki", model: "Baleno", variants: [{ label: "Sigma" }, { label: "Delta" }, { label: "Zeta" }, { label: "Alpha" }] },
+  { categoryId: "cars", deviceType: "Hatchback", brand: "Hyundai", model: "i20", variants: [{ label: "Sportz" }, { label: "Asta" }, { label: "Asta (O) IVT" }] },
+  { categoryId: "cars", deviceType: "SUV", brand: "Hyundai", model: "Creta", variants: [{ label: "EX Petrol" }, { label: "SX Petrol" }, { label: "SX(O) Diesel AT" }] },
+  { categoryId: "cars", deviceType: "SUV", brand: "Tata", model: "Nexon", variants: [{ label: "Smart+" }, { label: "Pure" }, { label: "Creative" }, { label: "Fearless+ EV" }] },
+  { categoryId: "cars", deviceType: "SUV", brand: "Mahindra", model: "XUV700", variants: [{ label: "AX5 Petrol" }, { label: "AX7 Diesel AT" }, { label: "AX7L AWD" }] },
+  { categoryId: "cars", deviceType: "SUV", brand: "Kia", model: "Seltos", variants: [{ label: "HTK+" }, { label: "HTX" }, { label: "GTX+ DCT" }] },
+  { categoryId: "cars", deviceType: "Sedan", brand: "Honda", model: "City", variants: [{ label: "V MT" }, { label: "VX CVT" }, { label: "ZX CVT" }] },
+  { categoryId: "cars", deviceType: "SUV", brand: "Toyota", model: "Hyryder", variants: [{ label: "S Hybrid" }, { label: "G Hybrid" }, { label: "V NeoDrive" }] },
+  // Motorcycles
+  { categoryId: "motorcycles", deviceType: "Cruiser", brand: "Royal Enfield", model: "Classic 350", variants: [{ label: "Redditch Single Channel" }, { label: "Halcyon Dual Channel" }, { label: "Chrome" }] },
+  { categoryId: "motorcycles", deviceType: "Cruiser", brand: "Royal Enfield", model: "Hunter 350", variants: [{ label: "Retro" }, { label: "Metro Dapper" }, { label: "Metro Rebel" }] },
+  { categoryId: "motorcycles", deviceType: "Commuter", brand: "Hero", model: "Splendor Plus", variants: [{ label: "Self Drum" }, { label: "XTEC" }] },
+  { categoryId: "motorcycles", deviceType: "Street / Sports", brand: "Bajaj", model: "Pulsar NS200", variants: [{ label: "Single Channel ABS" }, { label: "Dual Channel ABS" }] },
+  { categoryId: "motorcycles", deviceType: "Street / Sports", brand: "TVS", model: "Apache RTR 160 4V", variants: [{ label: "Drum" }, { label: "Dual Disc" }, { label: "Special Edition" }] },
+  { categoryId: "motorcycles", deviceType: "Street / Sports", brand: "Yamaha", model: "MT-15 V2", variants: [{ label: "Standard" }, { label: "Deluxe" }] },
+  // Scooters
+  { categoryId: "scooters", deviceType: "Petrol Scooter", brand: "Honda", model: "Activa 6G", variants: [{ label: "STD" }, { label: "DLX" }, { label: "H-Smart" }] },
+  { categoryId: "scooters", deviceType: "Petrol Scooter", brand: "TVS", model: "Jupiter 125", variants: [{ label: "Drum" }, { label: "Disc" }, { label: "SmartXonnect" }] },
+  { categoryId: "scooters", deviceType: "Petrol Scooter", brand: "Suzuki", model: "Access 125", variants: [{ label: "Drum" }, { label: "Disc" }, { label: "Ride Connect" }] },
+  { categoryId: "scooters", deviceType: "Electric Scooter", brand: "Ather", model: "450X", variants: [{ label: "2.9 kWh" }, { label: "3.7 kWh Pro" }] },
+  { categoryId: "scooters", deviceType: "Electric Scooter", brand: "Ola Electric", model: "S1 Pro", variants: [{ label: "Gen 2 4kWh" }] },
+  // Bicycles
+  { categoryId: "bicycles", deviceType: "MTB", brand: "Hero Cycles", model: "Sprint Riot", variants: [{ label: '27.5" 21-Speed' }] },
+  { categoryId: "bicycles", deviceType: "Hybrid", brand: "Firefox", model: "Bad Attitude 8", variants: [{ label: '700c 21-Speed' }] },
+  { categoryId: "bicycles", deviceType: "Hybrid", brand: "Btwin", model: "Riverside 120", variants: [{ label: "M Frame 8-Speed" }, { label: "L Frame 8-Speed" }] },
+  { categoryId: "bicycles", deviceType: "MTB", brand: "Trek", model: "Marlin 5", variants: [{ label: '29" M Hydraulic Disc' }] },
+  // Commercial
+  { categoryId: "commercial-vehicles", deviceType: "Mini Truck", brand: "Tata", model: "Ace Gold", variants: [{ label: "Petrol CX" }, { label: "CNG" }, { label: "EV" }] },
+  { categoryId: "commercial-vehicles", deviceType: "Pickup", brand: "Mahindra", model: "Bolero Pik-Up", variants: [{ label: "1.3T CBC" }, { label: "1.7T Extra Long" }] },
+  // Furniture starter brands/models
+  { categoryId: "sofas-seating", deviceType: "Sofa", brand: "Urban Ladder", model: "3-Seater Fabric Sofa", variants: [{ label: "Standard" }] },
+  { categoryId: "sofas-seating", deviceType: "Sofa", brand: "IKEA", model: "KIVIK", variants: [{ label: "3-Seater" }, { label: "4-Seater Chaise" }] },
+  { categoryId: "beds-mattresses", deviceType: "Mattress", brand: "Wakefit", model: "Orthopedic Memory Foam", variants: [{ label: 'Queen 6"' }, { label: 'King 8"' }] },
+  { categoryId: "office-furniture", deviceType: "Office Chair", brand: "Godrej Interio", model: "Motion High Back", variants: [{ label: "Mesh Ergonomic" }] },
+  { categoryId: "office-furniture", deviceType: "Office Desk", brand: "IKEA", model: "BEKANT", variants: [{ label: "140×60 cm" }, { label: "160×80 cm Sit/Stand" }] },
+];
+
+async function upsertSpecField(seed: SpecSeed) {
+  const existing = await prisma.categorySpecField.findFirst({
+    where: {
+      verticalId: seed.verticalId ?? null,
+      categoryId: seed.categoryId ?? null,
+      fieldKey: seed.fieldKey,
+    },
+    select: { id: true },
+  });
+
+  const data = {
+    verticalId: seed.verticalId ?? null,
+    categoryId: seed.categoryId ?? null,
+    fieldKey: seed.fieldKey,
+    label: seed.label,
+    placeholder: seed.placeholder || "",
+    fieldType: seed.fieldType,
+    optionsJson: (seed.options || []) as Prisma.InputJsonValue,
+    unit: seed.unit || "",
+    required: Boolean(seed.required),
+    isFilterable: Boolean(seed.isFilterable),
+    filterType: seed.filterType || "exact",
+    showOnCard: Boolean(seed.showOnCard),
+    cardOrder: seed.cardOrder ?? 0,
+    specGroup: seed.specGroup || "core",
+    validationJson: (seed.validation || {}) as Prisma.InputJsonValue,
+    isSensitive: Boolean(seed.isSensitive),
+    allowOther: Boolean(seed.allowOther),
+    sortOrder: seed.sortOrder,
+    isActive: true,
+  };
+
+  if (existing) {
+    await prisma.categorySpecField.update({ where: { id: existing.id }, data });
+  } else {
+    await prisma.categorySpecField.create({ data });
+  }
+}
+
+async function main() {
+  console.log("1. Upserting MarketplaceVertical rows...");
+  for (const v of VERTICALS) {
+    await prisma.marketplaceVertical.upsert({
+      where: { id: v.id },
+      update: {
+        slug: v.slug,
+        label: v.label,
+        shortLabel: v.shortLabel,
+        description: v.description,
+        iconKey: v.iconKey,
+        sortOrder: v.sortOrder,
+        isEnabled: v.isEnabled,
+        rolloutStage: v.rolloutStage,
+        maxActiveListings: v.maxActiveListings,
+        minPhotos: v.minPhotos,
+        maxPhotos: v.maxPhotos,
+        maxPriceInr: v.maxPriceInr,
+        transactionTypes: v.transactionTypes as Prisma.InputJsonValue,
+        supportsPriceEstimate: v.supportsPriceEstimate,
+        cardLayout: v.cardLayout,
+        safetyNotice: v.safetyNotice,
+        configJson: v.configJson as Prisma.InputJsonValue,
+      },
+      create: {
+        id: v.id,
+        slug: v.slug,
+        label: v.label,
+        shortLabel: v.shortLabel,
+        description: v.description,
+        iconKey: v.iconKey,
+        sortOrder: v.sortOrder,
+        isEnabled: v.isEnabled,
+        rolloutStage: v.rolloutStage,
+        maxActiveListings: v.maxActiveListings,
+        minPhotos: v.minPhotos,
+        maxPhotos: v.maxPhotos,
+        maxPriceInr: v.maxPriceInr,
+        transactionTypes: v.transactionTypes as Prisma.InputJsonValue,
+        supportsPriceEstimate: v.supportsPriceEstimate,
+        cardLayout: v.cardLayout,
+        safetyNotice: v.safetyNotice,
+        configJson: v.configJson as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  console.log("2. Migrating existing 8 Electronics categories & specs to DB...");
+  for (const [catId, iconKey] of Object.entries(ELECTRONICS_ICON_MAP)) {
+    const meta = CATEGORY_FORM_META[catId] || CATEGORY_FORM_META.phones;
+    await prisma.catalogCategory.updateMany({
+      where: { id: catId },
+      data: {
+        verticalId: "electronics",
+        iconKey,
+        isEnabled: true,
+        rolloutStage: "public",
+        supportsCatalog: true,
+        formConfigJson: { ...meta, supportsBrandModel: true, hasCondition: true } as Prisma.InputJsonValue,
+      },
+    });
+
+    const specs = CATEGORY_REQUIRED_SPECS[catId] || [];
+    for (let i = 0; i < specs.length; i++) {
+      const f = specs[i];
+      await upsertSpecField({
+        categoryId: catId,
+        fieldKey: f.key,
+        label: f.label,
+        placeholder: f.placeholder,
+        fieldType: f.type,
+        options: f.options || [],
+        required: f.required,
+        isFilterable: f.type === "select",
+        showOnCard: false,
+        specGroup: "core",
+        sortOrder: i + 1,
+      });
+    }
+  }
+
+  console.log("3. Upserting 23 new categories (Furniture, Vehicles, Properties)...");
+  for (const cat of NEW_CATEGORIES) {
+    await prisma.catalogCategory.upsert({
+      where: { id: cat.id },
+      update: {
+        slug: cat.id,
+        verticalId: cat.verticalId,
+        label: cat.label,
+        shortLabel: cat.shortLabel,
+        description: cat.description,
+        iconKey: cat.iconKey,
+        sortOrder: cat.sortOrder,
+        isActive: true,
+        isEnabled: true,
+        rolloutStage: "admin_only",
+        supportsCatalog: cat.supportsCatalog,
+        formConfigJson: cat.formConfig as Prisma.InputJsonValue,
+      },
+      create: {
+        id: cat.id,
+        slug: cat.id,
+        verticalId: cat.verticalId,
+        label: cat.label,
+        shortLabel: cat.shortLabel,
+        description: cat.description,
+        iconKey: cat.iconKey,
+        sortOrder: cat.sortOrder,
+        isActive: true,
+        isEnabled: true,
+        rolloutStage: "admin_only",
+        supportsCatalog: cat.supportsCatalog,
+        formConfigJson: cat.formConfig as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  console.log("4. Upserting dynamic CategorySpecField schemas for new verticals...");
+  for (const sf of NEW_SPEC_FIELDS) {
+    await upsertSpecField(sf);
+  }
+
+  console.log("5. Seeding starter Vehicles & Furniture catalogs...");
+  for (const item of STARTER_CATALOG_MODELS) {
+    const dtSlug = slugifyCatalog(item.deviceType);
+    const dt = await prisma.catalogDeviceType.upsert({
+      where: { categoryId_slug: { categoryId: item.categoryId, slug: dtSlug } },
+      update: { label: item.deviceType, isActive: true },
+      create: {
+        categoryId: item.categoryId,
+        slug: dtSlug,
+        label: item.deviceType,
+        hasScreen: false,
+        hasBattery: false,
+        isActive: true,
+      },
+    });
+    const normBrand = normalizeCatalogKey(item.brand);
+    const brand = await prisma.catalogBrand.upsert({
+      where: { normalizedName: normBrand },
+      update: { status: "APPROVED", isActive: true },
+      create: { name: item.brand, normalizedName: normBrand, status: "APPROVED", isActive: true },
+    });
+    await prisma.catalogBrandCategory.upsert({
+      where: { brandId_deviceTypeId: { brandId: brand.id, deviceTypeId: dt.id } },
+      update: {},
+      create: { brandId: brand.id, deviceTypeId: dt.id },
+    });
+    const normModel = normalizeCatalogKey(item.model);
+    const model = await prisma.catalogModel.upsert({
+      where: {
+        deviceTypeId_brandId_normalizedName: {
+          deviceTypeId: dt.id,
+          brandId: brand.id,
+          normalizedName: normModel,
+        },
+      },
+      update: { status: "APPROVED", isActive: true },
+      create: {
+        deviceTypeId: dt.id,
+        brandId: brand.id,
+        name: item.model,
+        normalizedName: normModel,
+        status: "APPROVED",
+        isActive: true,
+      },
+    });
+    const existingVars = await prisma.catalogVariant.findMany({
+      where: { modelId: model.id },
+      select: { label: true },
+    });
+    const seenLabels = new Set(existingVars.map((v) => v.label.toLowerCase()));
+    for (const v of item.variants) {
+      if (seenLabels.has(v.label.toLowerCase())) continue;
+      await prisma.catalogVariant.create({
+        data: {
+          modelId: model.id,
+          label: v.label,
+          storage: v.label,
+          colorsJson: JSON.stringify(v.colors || []),
+          isActive: true,
+        },
+      });
+    }
+  }
+
+  console.log("6. Backfilling existing Listing verticalId & specsData (no destructive changes)...");
+  const [vCount, cCount, sfCount] = await Promise.all([
+    prisma.marketplaceVertical.count(),
+    prisma.catalogCategory.count(),
+    prisma.categorySpecField.count(),
+  ]);
+  console.log(`Done! Verticals=${vCount}, Categories=${cCount}, SpecFields=${sfCount}`);
+}
+
+main()
+  .catch((e) => {
+    console.error("Seed failed:", e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());

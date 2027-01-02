@@ -4,6 +4,12 @@ import { getCurrentUser } from "@/lib/auth";
 import { updateListingSchema } from "@/lib/validators";
 import { BUMP_COOLDOWN_DAYS } from "@/lib/moderation";
 import { publicUserSelect, serializeListing } from "@/lib/serializers";
+import {
+  isStageVisible,
+  loadFullMarketplaceConfig,
+  resolveSpecFieldsForCategory,
+  stripSensitiveSpecs,
+} from "@/lib/marketplaceConfig";
 
 export async function GET(
   _req: NextRequest,
@@ -24,16 +30,39 @@ export async function GET(
     return NextResponse.json({ error: "Listing not found" }, { status: 404 });
   }
 
-  // Non-owners/non-admins shouldn't browse rejected listings publicly
-  if (
-    existing.approvalStatus !== "APPROVED" &&
-    existing.sellerId !== user?.id &&
-    !user?.isAdmin
-  ) {
+  const isAdmin = Boolean(user?.isAdmin);
+  const isOwner = existing.sellerId === user?.id;
+
+  // Non-owners/non-admins shouldn't browse rejected/pending listings publicly
+  if (existing.approvalStatus !== "APPROVED" && !isOwner && !isAdmin) {
     return NextResponse.json(
       { error: "This listing is pending moderation review" },
       { status: 403 }
     );
+  }
+
+  // Enforce vertical & category feature flags / rollout stage
+  const config = await loadFullMarketplaceConfig();
+  const verticalCfg = config.verticals.find((v) => v.id === existing.verticalId);
+  const categoryCfg = config.categories.find((c) => c.id === existing.category);
+  const isVisible =
+    Boolean(verticalCfg) &&
+    Boolean(categoryCfg) &&
+    isStageVisible(
+      verticalCfg!.id,
+      verticalCfg!.isEnabled,
+      verticalCfg!.rolloutStage,
+      isAdmin
+    ) &&
+    isStageVisible(
+      categoryCfg!.id,
+      categoryCfg!.isEnabled,
+      categoryCfg!.rolloutStage,
+      isAdmin
+    );
+
+  if (!isVisible && !isOwner && !isAdmin) {
+    return NextResponse.json({ error: "Listing not found" }, { status: 404 });
   }
 
   await prisma.listing.update({
@@ -49,8 +78,22 @@ export async function GET(
     if (saved) savedSet.add(id);
   }
 
+  const resolvedFields = resolveSpecFieldsForCategory(
+    config.specFields,
+    existing.verticalId,
+    existing.category
+  );
+  const serialized = serializeListing(
+    { ...existing, viewsCount: existing.viewsCount + 1 },
+    savedSet
+  );
+  serialized.categorySpecs = stripSensitiveSpecs(
+    resolvedFields,
+    serialized.categorySpecs
+  );
+
   return NextResponse.json({
-    listing: serializeListing({ ...existing, viewsCount: existing.viewsCount + 1 }, savedSet),
+    listing: serialized,
   });
 }
 

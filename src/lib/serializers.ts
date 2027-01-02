@@ -34,6 +34,24 @@ export function serializeListing(
     spamFlags = [];
   }
 
+  const parsedSpecs =
+    row.specsData &&
+    typeof row.specsData === "object" &&
+    !Array.isArray(row.specsData) &&
+    Object.keys(row.specsData).length > 0
+      ? Object.fromEntries(
+          Object.entries(row.specsData)
+            .filter(
+              ([k, v]) =>
+                !["__proto__", "constructor", "prototype"].includes(k) &&
+                v !== null &&
+                v !== undefined &&
+                String(v).trim() !== ""
+            )
+            .map(([k, v]) => [k, String(v).trim()])
+        )
+      : safeParseCategorySpecs(row.categorySpecs || "{}");
+
   return {
     id: row.id,
     sellerId: row.sellerId,
@@ -41,6 +59,9 @@ export function serializeListing(
       ...row.seller,
       createdAt: new Date(row.seller.createdAt).toISOString(),
     },
+    verticalId: row.verticalId || "electronics",
+    transactionType: row.transactionType || "SALE",
+    ownerDeclaration: row.ownerDeclaration || "INDIVIDUAL_OWNER",
     title: row.title,
     description: row.description,
     category: row.category,
@@ -55,7 +76,7 @@ export function serializeListing(
     catalogVariantId: row.catalogVariantId ?? null,
     customEntry: Boolean(row.customEntry),
     purchaseYear: row.purchaseYear,
-    categorySpecs: safeParseCategorySpecs(row.categorySpecs || "{}"),
+    categorySpecs: parsedSpecs,
     priceInr: row.priceInr,
     fairLowInr: row.fairLowInr,
     fairHighInr: row.fairHighInr,

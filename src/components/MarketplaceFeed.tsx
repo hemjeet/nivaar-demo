@@ -1,52 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
-  Camera,
-  Cpu,
-  Gamepad2,
-  Headphones,
-  Laptop,
   LayoutGrid,
   LocateFixed,
-  Monitor,
   Search,
   ShieldCheck,
   SlidersHorizontal,
-  Smartphone,
-  Tv,
   X,
   Zap,
 } from "lucide-react";
-import { CATEGORIES, normalizeDetectedCity } from "@/lib/constants";
-import { getSpecFieldsForCategory } from "@/lib/categorySpecs";
-import type { ListingDTO } from "@/lib/types";
+import { normalizeDetectedCity } from "@/lib/constants";
+import type { ListingDTO, MarketplaceConfigDTO } from "@/lib/types";
 import { ListingCard } from "./ListingCard";
 import { CitySelect } from "./CitySelect";
+import { IconByKey } from "./IconByKey";
 import { useApp } from "./AppProvider";
 
-const ICON_MAP: Record<
-  string,
-  React.ComponentType<{ className?: string; strokeWidth?: number }>
-> = {
-  all: LayoutGrid,
-  phones: Smartphone,
-  laptops: Laptop,
-  pc: Cpu,
-  desktops: Monitor,
-  audio: Headphones,
-  cameras: Camera,
-  gaming: Gamepad2,
-  appliances: Tv,
+const TX_LABELS: Record<string, string> = {
+  SALE: "Buy / Sale",
+  RENT: "Rent",
+  LEASE: "Lease",
+  PG: "PG / Shared",
 };
-
-const EXPLORE_TILES = [
-  { id: "all", label: "All Tech" },
-  ...CATEGORIES.map((c) => ({ id: c.id, label: c.shortLabel })),
-];
 
 const QUICK_SUBCATEGORIES: Array<{
   label: string;
@@ -84,8 +63,10 @@ function ListingSkeleton() {
 
 export function MarketplaceFeed({
   initialListings,
+  initialConfig,
 }: {
   initialListings: ListingDTO[];
+  initialConfig: MarketplaceConfigDTO;
 }) {
   const searchParams = useSearchParams();
   const { user, openAuthModal, showToast } = useApp();
@@ -93,6 +74,7 @@ export function MarketplaceFeed({
   const firstMountRef = useRef(true);
   const fetchSeqRef = useRef(0);
 
+  const [config, setConfig] = useState<MarketplaceConfigDTO>(initialConfig);
   const [listings, setListings] = useState<ListingDTO[]>(initialListings);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState("");
@@ -110,7 +92,11 @@ export function MarketplaceFeed({
     cityRef.current = city;
   }, [city]);
   const [detectingLoc, setDetectingLoc] = useState(false);
+  const [vertical, setVertical] = useState(searchParams.get("vertical") || "all");
   const [category, setCategory] = useState(searchParams.get("category") || "all");
+  const [transactionType, setTransactionType] = useState(
+    (searchParams.get("transactionType") || "").toUpperCase()
+  );
   const [billOnly, setBillOnly] = useState(searchParams.get("bill") === "true");
   const [warrantyOnly, setWarrantyOnly] = useState(
     searchParams.get("warranty") === "true"
@@ -127,7 +113,101 @@ export function MarketplaceFeed({
   const [minBattery, setMinBattery] = useState(searchParams.get("minBattery") || "");
   const [specKey, setSpecKey] = useState(searchParams.get("specKey") || "");
   const [specVal, setSpecVal] = useState(searchParams.get("specVal") || "");
+  const [specKey2, setSpecKey2] = useState(searchParams.get("specKey2") || "");
+  const [specVal2, setSpecVal2] = useState(searchParams.get("specVal2") || "");
+  const [specMaxKey, setSpecMaxKey] = useState(searchParams.get("specMaxKey") || "");
+  const [specMaxVal, setSpecMaxVal] = useState(searchParams.get("specMaxVal") || "");
+  const [specMinKey, setSpecMinKey] = useState(searchParams.get("specMinKey") || "");
+  const [specMinVal, setSpecMinVal] = useState(searchParams.get("specMinVal") || "");
   const [sort, setSort] = useState(searchParams.get("sort") || "newest");
+
+  // Refresh viewer-scoped config whenever user auth/admin role changes
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/config/marketplace", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.verticals && d?.categories) {
+          setConfig(d);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.isAdmin]);
+
+  const activeVerticalObj = useMemo(
+    () => (vertical !== "all" ? config.verticals.find((v) => v.id === vertical) || null : null),
+    [config.verticals, vertical]
+  );
+
+  const visibleCategories = useMemo(() => {
+    if (vertical === "all") return config.categories;
+    return config.categories.filter((c) => c.verticalId === vertical);
+  }, [config.categories, vertical]);
+
+  const activeCategoryObj = useMemo(
+    () => (category !== "all" ? config.categories.find((c) => c.id === category) || null : null),
+    [config.categories, category]
+  );
+
+  // Derived filterable spec fields for current category/vertical (category overrides vertical)
+  const dynamicFilterFields = useMemo(() => {
+    const targetVert = activeCategoryObj?.verticalId || (vertical !== "all" ? vertical : null);
+    if (!targetVert || targetVert === "electronics") {
+      if (category === "all") return [];
+      return config.specFields
+        .filter(
+          (sf) =>
+            sf.isActive &&
+            sf.categoryId === category &&
+            sf.fieldType === "select" &&
+            sf.options.length > 0
+        )
+        .slice(0, 3);
+    }
+    const map = new Map<string, (typeof config.specFields)[number]>();
+    for (const sf of config.specFields) {
+      if (sf.isActive && sf.isFilterable && !sf.categoryId && sf.verticalId === targetVert) {
+        map.set(sf.fieldKey, sf);
+      }
+    }
+    if (category !== "all") {
+      for (const sf of config.specFields) {
+        if (sf.isActive && sf.isFilterable && sf.categoryId === category) {
+          map.set(sf.fieldKey, sf);
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [config.specFields, activeCategoryObj?.verticalId, vertical, category]);
+
+  const dynamicSelectFields = dynamicFilterFields.filter(
+    (f) => f.fieldType === "select" && f.options.length > 0
+  );
+  const dynamicNumericFields = dynamicFilterFields.filter(
+    (f) => f.fieldType === "number" && (f.filterType === "min" || f.filterType === "max")
+  );
+
+  const showElectronicsControls =
+    vertical === "all" || vertical === "electronics";
+  const showInvoiceCheckbox =
+    vertical === "all" || vertical === "electronics" || vertical === "furniture-home";
+  const showWarrantyCheckbox =
+    vertical === "all" || vertical === "electronics";
+  const showQuickChips =
+    vertical === "electronics" ||
+    (vertical === "all" && config.verticals.some((v) => v.id === "electronics"));
+
+  const multiVerticalVisible = config.verticals.length > 1;
+  const searchPlaceholder =
+    (activeVerticalObj?.config?.searchPlaceholder as string) ||
+    (multiVerticalVisible
+      ? "Search phones, laptops, sofas, cars, bikes, flats or city..."
+      : "Search laptops, mobiles, desktops, TVs, fridges or city...");
+  const priceStep =
+    vertical === "properties" ? 50000 : vertical === "vehicles" ? 10000 : 1000;
 
   const priceValidationError = (() => {
     const min = minPrice.trim() !== "" ? Number(minPrice) : null;
@@ -144,16 +224,12 @@ export function MarketplaceFeed({
     return "";
   })();
 
-  // Selectable category-specific filters derived from existing product spec schema
-  const categorySelectSpecs =
-    category !== "all"
-      ? getSpecFieldsForCategory(category).filter((f) => f.type === "select" && f.options?.length)
-      : [];
-
   const buildParams = useCallback(() => {
     const sp = new URLSearchParams();
     if (city !== "All India" && city !== "All NCR") sp.set("city", city);
+    if (vertical !== "all") sp.set("vertical", vertical);
     if (category !== "all") sp.set("category", category);
+    if (transactionType) sp.set("transactionType", transactionType);
     if (q.trim()) sp.set("q", q.trim());
     if (billOnly) sp.set("bill", "true");
     if (warrantyOnly) sp.set("warranty", "true");
@@ -164,15 +240,29 @@ export function MarketplaceFeed({
     if (storageFilter) sp.set("storage", storageFilter);
     if (ramFilter) sp.set("ram", ramFilter);
     if (minBattery) sp.set("minBattery", minBattery);
-    if (category !== "all" && specKey && specVal) {
+    if (specKey && specVal) {
       sp.set("specKey", specKey);
       sp.set("specVal", specVal);
+    }
+    if (specKey2 && specVal2) {
+      sp.set("specKey2", specKey2);
+      sp.set("specVal2", specVal2);
+    }
+    if (specMaxKey && specMaxVal.trim()) {
+      sp.set("specMaxKey", specMaxKey);
+      sp.set("specMaxVal", specMaxVal.trim());
+    }
+    if (specMinKey && specMinVal.trim()) {
+      sp.set("specMinKey", specMinKey);
+      sp.set("specMinVal", specMinVal.trim());
     }
     if (sort !== "newest") sp.set("sort", sort);
     return sp;
   }, [
     city,
+    vertical,
     category,
+    transactionType,
     q,
     billOnly,
     warrantyOnly,
@@ -185,6 +275,12 @@ export function MarketplaceFeed({
     minBattery,
     specKey,
     specVal,
+    specKey2,
+    specVal2,
+    specMaxKey,
+    specMaxVal,
+    specMinKey,
+    specMinVal,
     sort,
   ]);
 
@@ -208,7 +304,7 @@ export function MarketplaceFeed({
       const res = await fetch(`/api/listings?${apiParams.toString()}`, {
         cache: "no-store",
       });
-      if (seq !== fetchSeqRef.current) return; // Ignore stale response
+      if (seq !== fetchSeqRef.current) return;
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setFetchError(data.error || "Could not load listings right now.");
@@ -233,7 +329,6 @@ export function MarketplaceFeed({
         } catch {}
       }
       if (next.toLowerCase() === cityRef.current.toLowerCase()) {
-        // City is unchanged — avoid leaving loading stuck waiting for an effect
         void fetchListings();
         return;
       }
@@ -246,7 +341,6 @@ export function MarketplaceFeed({
   useEffect(() => {
     if (firstMountRef.current) {
       firstMountRef.current = false;
-      // Restore saved/auto-detected city if URL doesn't specify one
       if (!searchParams.get("city") && typeof window !== "undefined") {
         try {
           const saved = window.localStorage.getItem("nivaar_city");
@@ -287,22 +381,44 @@ export function MarketplaceFeed({
     return () => window.removeEventListener("nivaar:city-auto", onAutoCity);
   }, [showToast]);
 
-  const handleCategorySelect = (nextCat: string) => {
-    if (nextCat === category) return;
-    setLoading(true);
-    setFetchError("");
-    setCategory(nextCat);
+  const clearDynamicSpecs = () => {
     setStorageFilter("");
     setRamFilter("");
     setMinBattery("");
     setSpecKey("");
     setSpecVal("");
+    setSpecKey2("");
+    setSpecVal2("");
+    setSpecMaxKey("");
+    setSpecMaxVal("");
+    setSpecMinKey("");
+    setSpecMinVal("");
+  };
+
+  const handleVerticalSelect = (nextVert: string) => {
+    if (nextVert === vertical) return;
+    setLoading(true);
+    setFetchError("");
+    setVertical(nextVert);
+    setCategory("all");
+    setTransactionType("");
+    setBillOnly(false);
+    setWarrantyOnly(false);
+    clearDynamicSpecs();
+  };
+
+  const handleCategorySelect = (nextCat: string) => {
+    if (nextCat === category) return;
+    setLoading(true);
+    setFetchError("");
+    setCategory(nextCat);
+    clearDynamicSpecs();
   };
 
   const handleToggleSave = async (id: string) => {
     if (!user) {
       openAuthModal("login");
-      showToast("Log in to save gadgets");
+      showToast("Log in to save listings");
       return;
     }
     try {
@@ -329,7 +445,9 @@ export function MarketplaceFeed({
     const alreadyDefault =
       !q &&
       city === "All India" &&
+      vertical === "all" &&
       category === "all" &&
+      !transactionType &&
       !billOnly &&
       !warrantyOnly &&
       !emailVerifiedOnly &&
@@ -341,9 +459,12 @@ export function MarketplaceFeed({
       !minBattery &&
       !specKey &&
       !specVal &&
+      !specKey2 &&
+      !specVal2 &&
+      !specMaxVal &&
+      !specMinVal &&
       sort === "newest";
     if (alreadyDefault) return;
-    // Synchronously set loading=true so skeletons show instead of empty-state flicker!
     setLoading(true);
     setFetchError("");
     setQ("");
@@ -354,25 +475,25 @@ export function MarketplaceFeed({
         window.localStorage.setItem("nivaar_city_manual", "1");
       } catch {}
     }
+    setVertical("all");
     setCategory("all");
+    setTransactionType("");
     setBillOnly(false);
     setWarrantyOnly(false);
     setEmailVerifiedOnly(false);
     setFreshOnly(false);
     setMinPrice("");
     setMaxPrice("");
-    setStorageFilter("");
-    setRamFilter("");
-    setMinBattery("");
-    setSpecKey("");
-    setSpecVal("");
+    clearDynamicSpecs();
     setSort("newest");
   };
 
   const hasFilters =
     q.trim().length > 0 ||
     (city !== "All India" && city !== "All NCR") ||
+    vertical !== "all" ||
     category !== "all" ||
+    Boolean(transactionType) ||
     billOnly ||
     warrantyOnly ||
     emailVerifiedOnly ||
@@ -382,19 +503,26 @@ export function MarketplaceFeed({
     Boolean(storageFilter) ||
     Boolean(ramFilter) ||
     Boolean(minBattery) ||
-    Boolean(specVal);
+    Boolean(specVal) ||
+    Boolean(specVal2) ||
+    Boolean(specMaxVal) ||
+    Boolean(specMinVal);
 
   const activeFilterCount = [
     billOnly,
     warrantyOnly,
     emailVerifiedOnly,
     freshOnly,
+    Boolean(transactionType),
     minPrice.trim().length > 0,
     maxPrice.trim().length > 0,
     Boolean(storageFilter),
     Boolean(ramFilter),
     Boolean(minBattery),
     Boolean(specVal),
+    Boolean(specVal2),
+    Boolean(specMaxVal),
+    Boolean(specMinVal),
     city !== "All India" && city !== "All NCR",
   ].filter(Boolean).length;
 
@@ -437,40 +565,44 @@ export function MarketplaceFeed({
             />
             Email Verified
           </label>
-          <label
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
-              billOnly
-                ? "brand-pill border-[#124B43] font-semibold"
-                : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
-            }`}
-          >
-            <input
-              type="checkbox"
-              checked={billOnly}
-              onChange={(e) => {
-                setLoading(true);
-                setBillOnly(e.target.checked);
-              }}
-            />
-            Invoice Declared
-          </label>
-          <label
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
-              warrantyOnly
-                ? "brand-pill border-[#124B43] font-semibold"
-                : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
-            }`}
-          >
-            <input
-              type="checkbox"
-              checked={warrantyOnly}
-              onChange={(e) => {
-                setLoading(true);
-                setWarrantyOnly(e.target.checked);
-              }}
-            />
-            Under Warranty
-          </label>
+          {showInvoiceCheckbox && (
+            <label
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
+                billOnly
+                  ? "brand-pill border-[#124B43] font-semibold"
+                  : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={billOnly}
+                onChange={(e) => {
+                  setLoading(true);
+                  setBillOnly(e.target.checked);
+                }}
+              />
+              Invoice Declared
+            </label>
+          )}
+          {showWarrantyCheckbox && (
+            <label
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium transition ${
+                warrantyOnly
+                  ? "brand-pill border-[#124B43] font-semibold"
+                  : "border-[#CFD6CC] bg-white text-[#172522] hover:border-[#124B43]"
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={warrantyOnly}
+                onChange={(e) => {
+                  setLoading(true);
+                  setWarrantyOnly(e.target.checked);
+                }}
+              />
+              Under Warranty
+            </label>
+          )}
         </div>
 
         {/* Min / Max Price Inputs + Sort */}
@@ -479,7 +611,7 @@ export function MarketplaceFeed({
             <input
               type="number"
               min={0}
-              step={1000}
+              step={priceStep}
               inputMode="numeric"
               value={minPrice}
               onChange={(e) => {
@@ -488,13 +620,13 @@ export function MarketplaceFeed({
               }}
               placeholder="Min ₹"
               aria-label="Minimum price in rupees"
-              className="w-[92px] px-2.5 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] tabular-nums focus:outline-none focus:border-[#124B43]"
+              className="w-[100px] px-2.5 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] tabular-nums focus:outline-none focus:border-[#124B43]"
             />
             <span className="text-[#667570]">–</span>
             <input
               type="number"
               min={0}
-              step={1000}
+              step={priceStep}
               inputMode="numeric"
               value={maxPrice}
               onChange={(e) => {
@@ -503,7 +635,7 @@ export function MarketplaceFeed({
               }}
               placeholder="Max ₹"
               aria-label="Maximum price in rupees"
-              className="w-[96px] px-2.5 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] tabular-nums focus:outline-none focus:border-[#124B43]"
+              className="w-[104px] px-2.5 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] tabular-nums focus:outline-none focus:border-[#124B43]"
             />
           </div>
           <select
@@ -522,14 +654,54 @@ export function MarketplaceFeed({
         </div>
       </div>
 
-      {/* Category-Specific Filters (incl. common Smartphone & Laptop filters) */}
-      {(categorySelectSpecs.length > 0 || category === "phones" || category === "laptops") && (
+      {/* Transaction Type Pills (when vertical supports >1, e.g. Properties: Sale/Rent/Lease/PG) */}
+      {activeVerticalObj && activeVerticalObj.transactionTypes.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[12px]">
+          <span className="font-semibold text-[#53615D] pr-1">Listing type:</span>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setTransactionType("");
+            }}
+            className={`px-3 py-1 rounded-full border font-medium transition ${
+              !transactionType
+                ? "bg-[#124B43] text-white border-[#124B43]"
+                : "bg-white text-[#172522] border-[#CFD6CC] hover:border-[#124B43]"
+            }`}
+          >
+            All Types
+          </button>
+          {activeVerticalObj.transactionTypes.map((tx) => (
+            <button
+              key={tx}
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                setTransactionType(tx);
+              }}
+              className={`px-3 py-1 rounded-full border font-medium transition ${
+                transactionType === tx
+                  ? "bg-[#124B43] text-white border-[#124B43]"
+                  : "bg-white text-[#172522] border-[#CFD6CC] hover:border-[#124B43]"
+              }`}
+            >
+              {TX_LABELS[tx] || tx}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Dynamic Category / Vertical Filters */}
+      {(dynamicSelectFields.length > 0 ||
+        dynamicNumericFields.length > 0 ||
+        (showElectronicsControls && (category === "phones" || category === "laptops"))) && (
         <div className="flex flex-wrap items-center gap-2 pt-1 text-[13px]">
           <span className="text-[12px] font-semibold text-[#53615D]">
-            {CATEGORIES.find((c) => c.id === category)?.shortLabel} filters:
+            {activeCategoryObj?.shortLabel || activeVerticalObj?.shortLabel} filters:
           </span>
 
-          {(category === "phones" || category === "laptops") && (
+          {showElectronicsControls && (category === "phones" || category === "laptops") && (
             <select
               aria-label="Filter by storage"
               value={storageFilter}
@@ -551,7 +723,7 @@ export function MarketplaceFeed({
             </select>
           )}
 
-          {category === "laptops" && (
+          {showElectronicsControls && category === "laptops" && (
             <select
               aria-label="Filter by RAM"
               value={ramFilter}
@@ -572,7 +744,7 @@ export function MarketplaceFeed({
             </select>
           )}
 
-          {(category === "phones" || category === "laptops") && (
+          {showElectronicsControls && (category === "phones" || category === "laptops") && (
             <select
               aria-label="Filter by minimum battery health"
               value={minBattery}
@@ -594,37 +766,82 @@ export function MarketplaceFeed({
             </select>
           )}
 
-          {categorySelectSpecs.slice(0, 3).map((field) => {
-            const isSelectedField = specKey === field.key;
+          {dynamicSelectFields.slice(0, 2).map((field, idx) => {
+            const isSlot1 = idx === 0;
+            const currentVal = isSlot1
+              ? specKey === field.fieldKey
+                ? specVal
+                : ""
+              : specKey2 === field.fieldKey
+                ? specVal2
+                : "";
             return (
               <select
-                key={field.key}
+                key={field.fieldKey}
                 aria-label={`Filter by ${field.label}`}
-                value={isSelectedField ? specVal : ""}
+                value={currentVal}
                 onChange={(e) => {
                   setLoading(true);
                   const val = e.target.value;
-                  if (!val) {
-                    setSpecKey("");
-                    setSpecVal("");
-                  } else {
-                    setSpecKey(field.key);
+                  if (isSlot1) {
+                    setSpecKey(val ? field.fieldKey : "");
                     setSpecVal(val);
+                  } else {
+                    setSpecKey2(val ? field.fieldKey : "");
+                    setSpecVal2(val);
                   }
                 }}
-                className={`px-2.5 py-1.5 rounded-[10px] border text-[13px] max-w-[230px] focus:outline-none focus:border-[#124B43] ${
-                  isSelectedField && specVal
+                className={`px-2.5 py-1.5 rounded-[10px] border text-[13px] max-w-[220px] focus:outline-none focus:border-[#124B43] ${
+                  currentVal
                     ? "border-[#124B43] bg-[#E9F1EE] text-[#124B43] font-semibold"
                     : "border-[#CFD6CC] bg-white text-[#172522]"
                 }`}
               >
                 <option value="">All {field.label}</option>
-                {field.options?.map((opt) => (
+                {field.options.map((opt) => (
                   <option key={opt} value={opt}>
                     {opt}
                   </option>
                 ))}
               </select>
+            );
+          })}
+
+          {dynamicNumericFields.slice(0, 2).map((field) => {
+            const isMax = field.filterType === "max";
+            const currentVal = isMax
+              ? specMaxKey === field.fieldKey
+                ? specMaxVal
+                : ""
+              : specMinKey === field.fieldKey
+                ? specMinVal
+                : "";
+            return (
+              <input
+                key={field.fieldKey}
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={currentVal}
+                onChange={(e) => {
+                  setLoading(true);
+                  const val = e.target.value;
+                  if (isMax) {
+                    setSpecMaxKey(val ? field.fieldKey : "");
+                    setSpecMaxVal(val);
+                  } else {
+                    setSpecMinKey(val ? field.fieldKey : "");
+                    setSpecMinVal(val);
+                  }
+                }}
+                placeholder={`${isMax ? "Max" : "Min"} ${field.unit || field.label}`}
+                aria-label={`${isMax ? "Maximum" : "Minimum"} ${field.label}`}
+                className={`w-[126px] px-2.5 py-1.5 rounded-[10px] border text-[13px] tabular-nums focus:outline-none focus:border-[#124B43] ${
+                  currentVal
+                    ? "border-[#124B43] bg-[#E9F1EE] text-[#124B43] font-semibold"
+                    : "border-[#CFD6CC] bg-white text-[#172522]"
+                }`}
+              />
             );
           })}
         </div>
@@ -645,7 +862,6 @@ export function MarketplaceFeed({
     };
 
     try {
-      // 1) Try instant Vercel edge IP geo lookup first (~100ms, no GPS wait)
       const ipRes = await fetch("/api/location/detect", { cache: "no-store" });
       if (ipRes.ok) {
         const data = await ipRes.json();
@@ -655,7 +871,6 @@ export function MarketplaceFeed({
         }
       }
 
-      // 2) Fallback: coarse Wi-Fi/cell geolocation (fast indoor lock, 3.5s cap)
       if (typeof navigator !== "undefined" && navigator.geolocation) {
         const coords = await new Promise<GeolocationCoordinates | null>((resolve) => {
           navigator.geolocation.getCurrentPosition(
@@ -700,14 +915,16 @@ export function MarketplaceFeed({
 
   return (
     <div className="max-w-[1240px] mx-auto px-4 py-3.5 sm:py-4 space-y-4">
-      {/* Compact Brand Hero — tightened so product cards appear sooner */}
+      {/* Compact Brand Hero */}
       <section className="card-surface px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
         <div className="space-y-1.5 max-w-2xl">
           <h1 className="font-heading text-[22px] sm:text-[26px] font-extrabold text-[#172522] tracking-tight leading-tight">
             Buy &amp; sell marketplace
           </h1>
           <p className="text-[14px] text-[#4B5C57]">
-            Pre-owned electronics from verified owners across India. Zero dealers, zero ads.
+            {multiVerticalVisible
+              ? "Verified individual owners across India — electronics, furniture, vehicles & properties. Zero dealers, zero ads."
+              : "Pre-owned electronics from verified owners across India. Zero dealers, zero ads."}
           </p>
         </div>
 
@@ -717,18 +934,18 @@ export function MarketplaceFeed({
             onClick={() => feedRef.current?.scrollIntoView({ behavior: "smooth" })}
             className="brand-btn px-4 py-2 rounded-[10px] text-[13px] sm:text-[14px]"
           >
-            Explore Gadgets
+            {multiVerticalVisible ? "Explore Listings" : "Explore Gadgets"}
           </button>
           <Link
             href="/sell"
             className="brand-outline px-4 py-2 rounded-[10px] text-[13px] sm:text-[14px]"
           >
-            Sell Your Gadget
+            {multiVerticalVisible ? "Post a Listing" : "Sell Your Gadget"}
           </Link>
         </div>
       </section>
 
-      {/* Search + Location + Category Strip */}
+      {/* Search + Location + Vertical & Category Strip */}
       <section className="space-y-2.5">
         <form
           onSubmit={(e) => {
@@ -742,8 +959,8 @@ export function MarketplaceFeed({
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search laptops, mobiles, desktops, TVs, fridges or sector..."
-              aria-label="Search pre-owned electronics"
+              placeholder={searchPlaceholder}
+              aria-label="Search marketplace listings"
               className="flex-1 bg-transparent px-2.5 py-1.5 text-[14px] text-[#172522] placeholder-[#667570] focus:outline-none min-w-0"
             />
             {q && (
@@ -794,31 +1011,112 @@ export function MarketplaceFeed({
           </div>
         </form>
 
+        {/* Vertical Switcher (only shown when >1 vertical is visible to the current viewer) */}
+        {multiVerticalVisible && (
+          <div
+            className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5 max-w-full"
+            role="tablist"
+            aria-label="Marketplace verticals"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={vertical === "all"}
+              onClick={() => handleVerticalSelect("all")}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border text-[13px] whitespace-nowrap transition shrink-0 ${
+                vertical === "all"
+                  ? "bg-[#124B43] text-white border-[#124B43] font-semibold"
+                  : "bg-white text-[#172522] border-[#CFD6CC] hover:border-[#124B43] font-medium"
+              }`}
+            >
+              <LayoutGrid className="w-4 h-4 shrink-0" strokeWidth={2} />
+              All Marketplace
+            </button>
+            {config.verticals.map((v) => {
+              const active = vertical === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleVerticalSelect(v.id)}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border text-[13px] whitespace-nowrap transition shrink-0 ${
+                    active
+                      ? "bg-[#124B43] text-white border-[#124B43] font-semibold"
+                      : "bg-white text-[#172522] border-[#CFD6CC] hover:border-[#124B43] font-medium"
+                  }`}
+                >
+                  <IconByKey iconKey={v.iconKey} className="w-4 h-4 shrink-0" strokeWidth={2} />
+                  <span>{v.label}</span>
+                  {v.rolloutStage === "admin_only" && (
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                        active
+                          ? "bg-[#B9EA66] text-[#172522]"
+                          : "bg-amber-100 text-amber-900"
+                      }`}
+                    >
+                      Admin Only
+                    </span>
+                  )}
+                  {v.rolloutStage === "beta" && (
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                        active
+                          ? "bg-[#B9EA66] text-[#172522]"
+                          : "bg-[#E9F1EE] text-[#124B43]"
+                      }`}
+                    >
+                      Beta
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Category Icon Row */}
+          {/* Dynamic Category Icon Row */}
           <div
             className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5 max-w-full"
             role="tablist"
             aria-label="Product categories"
           >
-            {EXPLORE_TILES.map((tile) => {
-              const Icon = ICON_MAP[tile.id] || LayoutGrid;
-              const active = category === tile.id;
+            <button
+              type="button"
+              role="tab"
+              aria-selected={category === "all"}
+              onClick={() => handleCategorySelect("all")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[13px] whitespace-nowrap transition shrink-0 ${
+                category === "all"
+                  ? "bg-[#124B43] text-white border-[#124B43] font-semibold"
+                  : "bg-white text-[#172522] border-[#E3E7DF] hover:border-[#124B43] font-medium"
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+              <span>
+                {activeVerticalObj ? `All ${activeVerticalObj.shortLabel}` : "All Tech"}
+              </span>
+            </button>
+            {visibleCategories.map((cat) => {
+              const active = category === cat.id;
               return (
                 <button
-                  key={tile.id}
+                  key={cat.id}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => handleCategorySelect(tile.id)}
+                  onClick={() => handleCategorySelect(cat.id)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[13px] whitespace-nowrap transition shrink-0 ${
                     active
                       ? "bg-[#124B43] text-white border-[#124B43] font-semibold"
                       : "bg-white text-[#172522] border-[#E3E7DF] hover:border-[#124B43] font-medium"
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
-                  <span>{tile.label}</span>
+                  <IconByKey iconKey={cat.iconKey} className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+                  <span>{cat.shortLabel}</span>
                 </button>
               );
             })}
@@ -834,46 +1132,51 @@ export function MarketplaceFeed({
           </ul>
         </div>
 
-        {/* Direct Quick Subcategory Chips (Keyboard, Mouse, Headphones, TV, Fridge, etc.) */}
-        <div
-          className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 max-w-full"
-          aria-label="Popular device types"
-        >
-          <span className="text-[12px] font-medium text-[#667570] pr-1 shrink-0">
-            Quick:
-          </span>
-          {QUICK_SUBCATEGORIES.map((sub) => {
-            const active =
-              category === sub.category &&
-              specKey === sub.specKey &&
-              specVal === sub.specVal;
-            return (
-              <button
-                key={sub.label}
-                type="button"
-                onClick={() => {
-                  setLoading(true);
-                  setFetchError("");
-                  if (active) {
-                    setSpecKey("");
-                    setSpecVal("");
-                  } else {
-                    setCategory(sub.category);
-                    setSpecKey(sub.specKey);
-                    setSpecVal(sub.specVal);
-                  }
-                }}
-                className={`px-2.5 py-1 rounded-md text-[12px] whitespace-nowrap transition shrink-0 border ${
-                  active
-                    ? "bg-[#E9F1EE] border-[#124B43] text-[#124B43] font-semibold"
-                    : "bg-[#F7F8F4] border-[#E3E7DF] text-[#4B5C57] hover:border-[#124B43] hover:text-[#172522]"
-                }`}
-              >
-                {sub.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Direct Quick Subcategory Chips (Electronics) */}
+        {showQuickChips && (
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 max-w-full"
+            aria-label="Popular device types"
+          >
+            <span className="text-[12px] font-medium text-[#667570] pr-1 shrink-0">
+              Quick:
+            </span>
+            {QUICK_SUBCATEGORIES.map((sub) => {
+              const active =
+                category === sub.category &&
+                specKey === sub.specKey &&
+                specVal === sub.specVal;
+              return (
+                <button
+                  key={sub.label}
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    setFetchError("");
+                    if (active) {
+                      setSpecKey("");
+                      setSpecVal("");
+                    } else {
+                      if (vertical !== "all" && vertical !== "electronics") {
+                        setVertical("electronics");
+                      }
+                      setCategory(sub.category);
+                      setSpecKey(sub.specKey);
+                      setSpecVal(sub.specVal);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-[12px] whitespace-nowrap transition shrink-0 border ${
+                    active
+                      ? "bg-[#E9F1EE] border-[#124B43] text-[#124B43] font-semibold"
+                      : "bg-[#F7F8F4] border-[#E3E7DF] text-[#4B5C57] hover:border-[#124B43] hover:text-[#172522]"
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Main Listing Feed */}
@@ -960,7 +1263,7 @@ export function MarketplaceFeed({
           </div>
         )}
 
-        {/* Skeletons / Cards / Empty State (zero flicker during filter resets) */}
+        {/* Skeletons / Cards / Empty State */}
         {loading ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
             {Array.from({ length: 8 }).map((_, i) => (
@@ -983,15 +1286,15 @@ export function MarketplaceFeed({
               {city !== "All India" && city !== "All NCR" && listings.length === 0
                 ? `No listings in ${city} yet`
                 : hasFilters
-                  ? "No gadgets match your current filters"
+                  ? "No listings match your current filters"
                   : "Be the first to list in India"}
             </div>
             <p className="text-[14px] text-[#53615D] max-w-md mx-auto">
               {city !== "All India" && city !== "All NCR"
-                ? `We don't have active listings matching your search in ${city} right now. Browse listings across India or post the first gadget in ${city}!`
+                ? `We don't have active listings matching your search in ${city} right now. Browse listings across India or post the first listing in ${city}!`
                 : hasFilters
                   ? "Try broadening your search term, adjusting the price range, or resetting filters."
-                  : "Nivaar is ready for genuine pre-owned electronics from individual owners."}
+                  : "Nivaar is ready for genuine listings from individual owners."}
             </p>
             <div className="flex flex-wrap justify-center gap-2.5 pt-1">
               {city !== "All India" && city !== "All NCR" && (
@@ -1020,7 +1323,7 @@ export function MarketplaceFeed({
                     : "brand-btn px-5 py-2.5 rounded-[10px] text-[14px]"
                 }
               >
-                Sell Your Gadget
+                {multiVerticalVisible ? "Post a Listing" : "Sell Your Gadget"}
               </Link>
             </div>
           </div>

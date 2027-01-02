@@ -4,31 +4,103 @@ import Link from "next/link";
 import { Camera, FileText, Heart, MailCheck, MapPin, Zap } from "lucide-react";
 import {
   formatExactTimestamp,
-  formatINR,
+  formatPriceWithTransaction,
   getListingFreshness,
 } from "@/lib/constants";
 import type { ListingDTO } from "@/lib/types";
 
 const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
+const TX_BADGE: Record<string, { label: string; cls: string }> = {
+  SALE: { label: "For Sale", cls: "bg-[#124B43] text-white" },
+  RENT: { label: "For Rent", cls: "bg-[#1D4ED8] text-white" },
+  LEASE: { label: "For Lease", cls: "bg-[#6D28D9] text-white" },
+  PG: { label: "PG / Shared", cls: "bg-[#0F766E] text-white" },
+};
+
 interface ListingCardProps {
   listing: ListingDTO;
   onToggleSave?: (id: string) => void;
 }
 
+function formatKm(raw?: string): string {
+  if (!raw) return "";
+  const n = Number(String(raw).replace(/,/g, ""));
+  if (Number.isNaN(n)) return raw;
+  return `${n.toLocaleString("en-IN")} km`;
+}
+
+function formatArea(raw?: string): string {
+  if (!raw) return "";
+  const n = Number(String(raw).replace(/,/g, ""));
+  if (Number.isNaN(n)) return `${raw} sq.ft`;
+  return `${n.toLocaleString("en-IN")} sq.ft`;
+}
+
 export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
+  const verticalId = listing.verticalId || "electronics";
+  const tx = (listing.transactionType || "SALE").toUpperCase();
+  const specs = listing.categorySpecs || {};
+
   const coverPhoto = listing.photos[0] || null;
   const isSamplePhoto = IS_DEMO && Boolean(coverPhoto?.startsWith("/seed/"));
   const fresh = getListingFreshness(listing.createdAt, listing.bumpedAt);
   const isFlash = fresh.tier === "flash" && listing.status === "ACTIVE";
   const isToday = fresh.tier === "today" && listing.status === "ACTIVE";
 
-  const keySpec = [
-    listing.storage,
-    listing.batteryHealth ? `${listing.batteryHealth}% Battery` : listing.ram,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const showConditionGrade = verticalId !== "properties";
+  const showInvoiceBadge =
+    listing.billAvailable && (verticalId === "electronics" || verticalId === "furniture-home");
+  const showTxPill = verticalId === "properties" || tx !== "SALE";
+
+  const keySpec = (() => {
+    if (verticalId === "vehicles") {
+      return [
+        specs.kmDriven ? formatKm(specs.kmDriven) : "",
+        specs.fuelType || specs.bikeType || specs.partType || "",
+        specs.transmission || specs.wheelSize || specs.compatibility || "",
+        specs.ownershipCount || "",
+      ]
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(" · ");
+    }
+    if (verticalId === "properties") {
+      return [
+        specs.bhk || specs.roomSharing || specs.zoningType || "",
+        specs.carpetAreaSqFt
+          ? formatArea(specs.carpetAreaSqFt)
+          : specs.plotAreaSqFt
+            ? formatArea(specs.plotAreaSqFt)
+            : "",
+        specs.furnishing || specs.possessionStatus || "",
+      ]
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(" · ");
+    }
+    if (verticalId === "furniture-home") {
+      return [
+        specs.material || "",
+        specs.sizeOrSeating || listing.storage || "",
+        specs.ageRange || "",
+      ]
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(" · ");
+    }
+    return [
+      listing.storage,
+      listing.batteryHealth ? `${listing.batteryHealth}% Battery` : listing.ram,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  })();
+
+  const formattedPrice =
+    verticalId === "electronics"
+      ? formatPriceWithTransaction(listing.priceInr, "SALE")
+      : formatPriceWithTransaction(listing.priceInr, tx);
 
   return (
     <article className="c-card card-surface overflow-hidden flex flex-col h-full transition hover:border-[#CFD6CC]">
@@ -58,13 +130,17 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
                 <Camera className="w-5 h-5" strokeWidth={1.8} />
               </div>
               <span className="text-[13px] font-semibold text-[#172522] line-clamp-1">
-                {listing.brand} {listing.model}
+                {listing.brand || listing.model || listing.title}
               </span>
-              <span className="text-xs text-[#667570] mt-0.5">{listing.storage}</span>
+              {(keySpec || listing.storage) && (
+                <span className="text-xs text-[#667570] mt-0.5 line-clamp-1">
+                  {keySpec || listing.storage}
+                </span>
+              )}
             </div>
           )}
 
-          {/* Status or Freshness Pill (clearly distinct from product condition) */}
+          {/* Status, Transaction or Freshness Pill */}
           {listing.status !== "ACTIVE" ? (
             <span
               className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-xs font-bold text-white shadow-xs uppercase tracking-wide ${
@@ -72,6 +148,12 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
               }`}
             >
               {listing.status}
+            </span>
+          ) : showTxPill && TX_BADGE[tx] ? (
+            <span
+              className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-[11px] font-bold shadow-xs ${TX_BADGE[tx].cls}`}
+            >
+              {TX_BADGE[tx].label}
             </span>
           ) : isFlash ? (
             <span
@@ -111,19 +193,23 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
           </h3>
         </Link>
 
-        {/* 3. Asking Price & 4. Condition */}
+        {/* 3. Asking Price & 4. Condition (hidden for properties) */}
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pt-0.5">
           <span className="price-text text-[17px] sm:text-[19px] font-extrabold text-[#172522] tabular-nums tracking-tight">
-            {formatINR(listing.priceInr)}
+            {formattedPrice}
           </span>
-          <span className="text-[11px] sm:text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#EFF2EB] text-[#4B5C57] whitespace-nowrap">
-            {listing.conditionGrade}
-          </span>
+          {showConditionGrade && listing.conditionGrade && (
+            <span className="text-[11px] sm:text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#EFF2EB] text-[#4B5C57] whitespace-nowrap">
+              {listing.conditionGrade}
+            </span>
+          )}
         </div>
 
         {/* 5. Key Category-Specific Specs */}
         <p className="text-[13px] text-[#4B5C57] truncate">
-          {keySpec || `${listing.brand} · ${listing.purchaseYear}`}
+          {keySpec ||
+            [listing.brand, listing.purchaseYear].filter(Boolean).join(" · ") ||
+            listing.category}
         </p>
 
         {/* 6. Essential Verification Badges (Email Verified only for MVP) */}
@@ -137,7 +223,7 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
               Email Verified
             </span>
           )}
-          {listing.billAvailable && (
+          {showInvoiceBadge && (
             <span
               className="inline-flex items-center gap-1 text-[12px] font-medium px-2 py-0.5 rounded-full bg-[#F7F8F4] border border-[#E3E7DF] text-[#4B5C57]"
               title="Seller declared original purchase invoice is available"
@@ -183,7 +269,7 @@ export function ListingCard({ listing, onToggleSave }: ListingCardProps) {
                 ? `Remove ${listing.title} from saved`
                 : `Save ${listing.title}`
             }
-            title={listing.isSaved ? "Saved" : "Save gadget"}
+            title={listing.isSaved ? "Saved" : "Save listing"}
           >
             <Heart
               className={`w-4 h-4 ${listing.isSaved ? "fill-rose-500 text-rose-500" : ""}`}

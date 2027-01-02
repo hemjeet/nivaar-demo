@@ -325,6 +325,29 @@ export function formatINR(amount: number): string {
   return "₹" + Math.round(amount).toLocaleString("en-IN");
 }
 
+export function formatINRCompact(amount: number): string {
+  if (amount >= 10000000) {
+    const cr = amount / 10000000;
+    return `₹${cr % 1 === 0 ? cr.toFixed(0) : cr.toFixed(2).replace(/0$/, "")} Cr`;
+  }
+  if (amount >= 100000) {
+    const lk = amount / 100000;
+    return `₹${lk % 1 === 0 ? lk.toFixed(0) : lk.toFixed(2).replace(/0$/, "")} L`;
+  }
+  return formatINR(amount);
+}
+
+export function formatPriceWithTransaction(
+  amount: number,
+  transactionType?: string
+): string {
+  const base = amount >= 100000 ? formatINRCompact(amount) : formatINR(amount);
+  if (transactionType === "RENT" || transactionType === "LEASE" || transactionType === "PG") {
+    return `${base}/mo`;
+  }
+  return base;
+}
+
 export function timeAgo(iso: string | Date): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (diffSec < 60) return "Just now";

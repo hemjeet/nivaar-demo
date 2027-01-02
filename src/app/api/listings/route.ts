@@ -1,15 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { createListingSchema } from "@/lib/validators";
-import { validateCategorySpecs } from "@/lib/categorySpecs";
 import { suggestRealisticPrice } from "@/lib/pricing";
 import { checkRateLimit } from "@/lib/rateLimit";
-import {
-  MAX_ACTIVE_LISTINGS_PER_USER,
-  MAX_POSTS_PER_24H,
-  scanListingForSpamAndDealer,
-} from "@/lib/moderation";
+import { MAX_POSTS_PER_24H, scanListingForSpamAndDealer } from "@/lib/moderation";
 import { matchCategoryIdsForQuery } from "@/lib/constants";
 import { publicUserSelect, serializeListing } from "@/lib/serializers";
 import {
@@ -17,11 +13,23 @@ import {
   normalizeCatalogKey,
   safeParseStringArray,
 } from "@/lib/catalogUtils";
+import {
+  buildVerticalListingTitle,
+  detectSensitiveAssetIdentifier,
+  getMarketplaceConfigForViewer,
+  isStageVisible,
+  loadFullMarketplaceConfig,
+  resolveSpecFieldsForCategory,
+  stripSensitiveSpecs,
+  validateDynamicCategorySpecs,
+} from "@/lib/marketplaceConfig";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const city = searchParams.get("city") || "";
-  const category = searchParams.get("category") || "";
+  const vertical = (searchParams.get("vertical") || "").trim();
+  const category = (searchParams.get("category") || "").trim();
+  const transactionType = (searchParams.get("transactionType") || "").trim().toUpperCase();
   const q = (searchParams.get("q") || "").trim();
   const bill = searchParams.get("bill") === "true";
   const warranty = searchParams.get("warranty") === "true";
@@ -35,6 +43,10 @@ export async function GET(req: NextRequest) {
   const specVal = (searchParams.get("specVal") || "").trim();
   const specKey2 = (searchParams.get("specKey2") || "").trim();
   const specVal2 = (searchParams.get("specVal2") || "").trim();
+  const specMaxKey = (searchParams.get("specMaxKey") || "").trim();
+  const specMaxValRaw = searchParams.get("specMaxVal");
+  const specMinKey = (searchParams.get("specMinKey") || "").trim();
+  const specMinValRaw = searchParams.get("specMinVal");
   const storageFilter = (searchParams.get("storage") || "").trim();
   const ramFilter = (searchParams.get("ram") || "").trim();
   const minBatteryRaw = searchParams.get("minBattery");
@@ -43,6 +55,11 @@ export async function GET(req: NextRequest) {
   const savedOnly = searchParams.get("saved") === "true";
 
   const user = await getCurrentUser();
+  const isAdmin = Boolean(user?.isAdmin);
+  const viewerConfig = await getMarketplaceConfigForViewer(isAdmin);
+  const visibleVerticalIds = viewerConfig.verticals.map((v) => v.id);
+  const visibleCategoryIds = viewerConfig.categories.map((c) => c.id);
+
   const savedRows = user
     ? await prisma.savedListing.findMany({
         where: { userId: user.id },
@@ -59,9 +76,15 @@ export async function GET(req: NextRequest) {
     where.sellerId = user.id;
   } else {
     // Marketplace feed shows ONLY approved, non-sold listings from email-verified sellers
+    // AND strictly inside feature-flag-visible verticals/categories for this viewer!
     where.status = { not: "SOLD" };
     where.approvalStatus = "APPROVED";
     where.seller = { ...(where.seller || {}), emailVerified: true };
+    if (visibleVerticalIds.length === 0 || visibleCategoryIds.length === 0) {
+      return NextResponse.json({ listings: [] });
+    }
+    where.verticalId = { in: visibleVerticalIds };
+    where.category = { in: visibleCategoryIds };
   }
 
   if (savedOnly) {
@@ -69,12 +92,28 @@ export async function GET(req: NextRequest) {
     where.id = { in: Array.from(savedSet) };
     delete where.status;
     delete where.approvalStatus;
+    delete where.verticalId;
+    delete where.category;
   }
 
   if (city && city !== "All India" && city !== "All NCR") {
     where.city = { equals: city, mode: "insensitive" };
   }
-  if (category && category !== "all") where.category = category;
+  if (vertical && vertical !== "all") {
+    if (!mine && !savedOnly && !visibleVerticalIds.includes(vertical)) {
+      return NextResponse.json({ listings: [] });
+    }
+    where.verticalId = vertical;
+  }
+  if (category && category !== "all") {
+    if (!mine && !savedOnly && !visibleCategoryIds.includes(category)) {
+      return NextResponse.json({ listings: [] });
+    }
+    where.category = category;
+  }
+  if (["SALE", "RENT", "LEASE", "PG"].includes(transactionType)) {
+    where.transactionType = transactionType;
+  }
   if (bill) where.billAvailable = true;
   if (warranty) where.warrantyActive = true;
   if (verified) where.seller = { ...(where.seller || {}), idVerified: true };
@@ -125,8 +164,25 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // Allow-listed parameterized JSONB exact-match filtering (never interpolates raw SQL keys!)
+  const allowedFilterKeys = new Set(
+    viewerConfig.specFields.filter((sf) => sf.isFilterable).map((sf) => sf.fieldKey)
+  );
+  const jsonAndClauses: Prisma.ListingWhereInput[] = [];
+  if (specKey && specVal && allowedFilterKeys.has(specKey)) {
+    jsonAndClauses.push({ specsData: { path: [specKey], equals: specVal } });
+  }
+  if (specKey2 && specVal2 && allowedFilterKeys.has(specKey2)) {
+    jsonAndClauses.push({ specsData: { path: [specKey2], equals: specVal2 } });
+  }
+  if (jsonAndClauses.length > 0) {
+    where.AND = [...(where.AND || []), ...jsonAndClauses];
+  }
+
   if (q) {
-    const matchedCategories = matchCategoryIdsForQuery(q);
+    const matchedCategories = matchCategoryIdsForQuery(q).filter((cid) =>
+      visibleCategoryIds.includes(cid)
+    );
     where.OR = [
       { title: { contains: q, mode: "insensitive" } },
       { brand: { contains: q, mode: "insensitive" } },
@@ -159,12 +215,44 @@ export async function GET(req: NextRequest) {
     take: 60,
   });
 
-  const serialized = rows.map((r) => serializeListing(r, savedSet));
-  let filtered = serialized.filter((item) => {
-    if (specKey && specVal && item.categorySpecs[specKey] !== specVal) return false;
-    if (specKey2 && specVal2 && item.categorySpecs[specKey2] !== specVal2) return false;
-    return true;
+  // Strip any sensitive spec fields before returning
+  const specFieldsByCat = new Map<string, typeof viewerConfig.specFields>();
+  const serialized = rows.map((r) => {
+    const dto = serializeListing(r, savedSet);
+    const cacheKey = `${dto.verticalId || "electronics"}:${dto.category}`;
+    let fields = specFieldsByCat.get(cacheKey);
+    if (!fields) {
+      fields = resolveSpecFieldsForCategory(
+        viewerConfig.specFields,
+        dto.verticalId || "electronics",
+        dto.category
+      );
+      specFieldsByCat.set(cacheKey, fields);
+    }
+    dto.categorySpecs = stripSensitiveSpecs(fields, dto.categorySpecs);
+    return dto;
   });
+
+  // Safe numeric range filtering on allow-listed JSONB keys (e.g. kmDriven max, carpetAreaSqFt min)
+  let filtered = serialized;
+  if (specMaxKey && specMaxValRaw && allowedFilterKeys.has(specMaxKey)) {
+    const maxNum = Number(specMaxValRaw);
+    if (!Number.isNaN(maxNum) && maxNum >= 0) {
+      filtered = filtered.filter((item) => {
+        const val = Number(item.categorySpecs[specMaxKey]);
+        return !Number.isNaN(val) && val <= maxNum;
+      });
+    }
+  }
+  if (specMinKey && specMinValRaw && allowedFilterKeys.has(specMinKey)) {
+    const minNum = Number(specMinValRaw);
+    if (!Number.isNaN(minNum) && minNum >= 0) {
+      filtered = filtered.filter((item) => {
+        const val = Number(item.categorySpecs[specMinKey]);
+        return !Number.isNaN(val) && val >= minNum;
+      });
+    }
+  }
 
   // Prioritize title / brand / model matches over description-only matches when searching
   if (q && sort === "newest") {
@@ -186,26 +274,24 @@ export async function GET(req: NextRequest) {
       ) {
         return 25;
       }
-      return 10; // description-only match
+      return 10;
     };
     filtered = [...filtered].sort((a, b) => scoreOf(b) - scoreOf(a));
   }
 
-  return NextResponse.json({
-    listings: filtered,
-  });
+  return NextResponse.json({ listings: filtered });
 }
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json(
-      { error: "Please sign in to post a gadget", code: "AUTH_REQUIRED" },
+      { error: "Please sign in to post a listing", code: "AUTH_REQUIRED" },
       { status: 401 }
     );
   }
 
-  const rl = await checkRateLimit(`post-listing:${user.id}`, 6, 3600);
+  const rl = await checkRateLimit(`post-listing:${user.id}`, 8, 3600);
   if (!rl.allowed && !user.isAdmin) {
     return NextResponse.json(
       { error: "Too many listing attempts this hour. Please wait before trying again." },
@@ -213,7 +299,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // MVP Gate: Email OTP verification required before posting (ID verification optional/planned)
   if (!user.emailVerified) {
     return NextResponse.json(
       {
@@ -225,7 +310,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
   const parsed = createListingSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -236,7 +321,71 @@ export async function POST(req: NextRequest) {
 
   const d = parsed.data;
 
-  // Server-side normalized catalog validation (preserves manual "Other / not listed" entries)
+  // 1. Authoritative DB-driven category, vertical & feature-flag enforcement
+  const fullConfig = await loadFullMarketplaceConfig();
+  const catRow = fullConfig.categories.find((c) => c.id === d.category);
+  if (!catRow) {
+    return NextResponse.json({ error: "Selected category is invalid." }, { status: 400 });
+  }
+  const verticalRow = fullConfig.verticals.find((v) => v.id === catRow.verticalId);
+  if (!verticalRow) {
+    return NextResponse.json({ error: "Selected marketplace vertical is invalid." }, { status: 400 });
+  }
+
+  // Prevent vertical/category mismatch spoofing
+  if (d.verticalId && d.verticalId !== verticalRow.id) {
+    return NextResponse.json(
+      { error: "Category does not belong to the selected vertical." },
+      { status: 400 }
+    );
+  }
+
+  // Server-side feature-flag gate (UI hiding alone is never enough!)
+  if (
+    !isStageVisible(verticalRow.id, verticalRow.isEnabled, verticalRow.rolloutStage, user.isAdmin) ||
+    !isStageVisible(catRow.id, catRow.isEnabled, catRow.rolloutStage, user.isAdmin)
+  ) {
+    return NextResponse.json(
+      { error: "This category is not yet enabled for posting." },
+      { status: 403 }
+    );
+  }
+
+  // 2. Vertical-configured transactionType, photo count & price limits
+  const allowedTx = verticalRow.transactionTypes.length
+    ? verticalRow.transactionTypes
+    : ["SALE"];
+  if (!allowedTx.includes(d.transactionType)) {
+    return NextResponse.json(
+      {
+        error: `${verticalRow.label} listings currently support: ${allowedTx.join(", ")}.`,
+      },
+      { status: 400 }
+    );
+  }
+
+  if (d.photos.length < verticalRow.minPhotos) {
+    return NextResponse.json(
+      { error: `Please upload at least ${verticalRow.minPhotos} distinct photos.` },
+      { status: 400 }
+    );
+  }
+  if (d.photos.length > verticalRow.maxPhotos) {
+    return NextResponse.json(
+      { error: `Maximum ${verticalRow.maxPhotos} photos allowed for ${verticalRow.label}.` },
+      { status: 400 }
+    );
+  }
+  if (d.priceInr > verticalRow.maxPriceInr) {
+    return NextResponse.json(
+      {
+        error: `Price exceeds the limit for ${verticalRow.label} (max ₹${verticalRow.maxPriceInr.toLocaleString("en-IN")}).`,
+      },
+      { status: 400 }
+    );
+  }
+
+  // 3. Normalized catalog validation (when vertical/category uses Brand → Model → Variant)
   let resolvedBrand = d.brand;
   let resolvedModel = d.model;
   let resolvedStorage = d.storage;
@@ -249,182 +398,226 @@ export async function POST(req: NextRequest) {
   let resolvedDeviceType = d.deviceType || "";
   let resolvedDeviceTypeId: string | null = d.catalogDeviceTypeId || null;
 
-  if (resolvedDeviceTypeId) {
-    const dtRow = await prisma.catalogDeviceType.findUnique({
-      where: { id: resolvedDeviceTypeId },
-      select: { id: true, categoryId: true, label: true },
-    });
-    if (!dtRow || dtRow.categoryId !== d.category) {
-      return NextResponse.json(
-        { error: "Selected device type does not match the chosen category." },
-        { status: 400 }
-      );
+  if (catRow.supportsCatalog) {
+    if (resolvedDeviceTypeId) {
+      const dtRow = await prisma.catalogDeviceType.findUnique({
+        where: { id: resolvedDeviceTypeId },
+        select: { id: true, categoryId: true, label: true },
+      });
+      if (!dtRow || dtRow.categoryId !== d.category) {
+        return NextResponse.json(
+          { error: "Selected type does not match the chosen category." },
+          { status: 400 }
+        );
+      }
+      resolvedDeviceType = dtRow.label;
     }
-    resolvedDeviceType = dtRow.label;
+
+    if (resolvedBrandId) {
+      const brandRow = await prisma.catalogBrand.findUnique({
+        where: { id: resolvedBrandId },
+        select: { id: true, name: true, status: true },
+      });
+      if (!brandRow || brandRow.status !== "APPROVED") {
+        return NextResponse.json(
+          { error: "Selected brand is invalid or unavailable." },
+          { status: 400 }
+        );
+      }
+      resolvedBrand = brandRow.name;
+    } else if (verticalRow.id === "electronics") {
+      isCustomEntry = true;
+    }
+
+    if (resolvedModelId) {
+      const modelRow = await prisma.catalogModel.findUnique({
+        where: { id: resolvedModelId },
+        select: { id: true, brandId: true, deviceTypeId: true, name: true, status: true },
+      });
+      if (!modelRow || modelRow.status !== "APPROVED") {
+        return NextResponse.json(
+          { error: "Selected model is invalid or unavailable." },
+          { status: 400 }
+        );
+      }
+      if (resolvedBrandId && modelRow.brandId !== resolvedBrandId) {
+        return NextResponse.json(
+          { error: "Selected model does not belong to the selected brand." },
+          { status: 400 }
+        );
+      }
+      if (resolvedDeviceTypeId && modelRow.deviceTypeId !== resolvedDeviceTypeId) {
+        return NextResponse.json(
+          { error: "Selected model does not match the selected type." },
+          { status: 400 }
+        );
+      }
+      resolvedModel = modelRow.name;
+      resolvedBrandId = modelRow.brandId;
+      resolvedDeviceTypeId = modelRow.deviceTypeId;
+    } else if (verticalRow.id === "electronics") {
+      isCustomEntry = true;
+    }
+
+    if (resolvedVariantId) {
+      const varRow = await prisma.catalogVariant.findUnique({
+        where: { id: resolvedVariantId },
+        select: { id: true, modelId: true, storage: true, ram: true, colorsJson: true },
+      });
+      if (!varRow || (resolvedModelId && varRow.modelId !== resolvedModelId)) {
+        return NextResponse.json(
+          { error: "Selected variant does not match the selected model." },
+          { status: 400 }
+        );
+      }
+      if (varRow.storage) resolvedStorage = varRow.storage;
+      if (varRow.ram) resolvedRam = varRow.ram;
+      const validColors = safeParseStringArray(varRow.colorsJson);
+      if (
+        resolvedColor &&
+        validColors.length > 0 &&
+        resolvedColor.toLowerCase() !== "other" &&
+        !validColors.some((c) => c.toLowerCase() === resolvedColor.toLowerCase())
+      ) {
+        return NextResponse.json(
+          { error: "Selected color is not valid for this variant." },
+          { status: 400 }
+        );
+      }
+    }
   }
 
-  if (resolvedBrandId) {
-    const brandRow = await prisma.catalogBrand.findUnique({
-      where: { id: resolvedBrandId },
-      select: { id: true, name: true, status: true },
-    });
-    if (!brandRow || brandRow.status !== "APPROVED") {
+  // Electronics requires brand, model & storage just as before
+  if (verticalRow.id === "electronics") {
+    if (!resolvedBrand.trim() || !resolvedModel.trim() || !resolvedStorage.trim()) {
       return NextResponse.json(
-        { error: "Selected brand is invalid or unavailable." },
-        { status: 400 }
-      );
-    }
-    resolvedBrand = brandRow.name;
-  } else {
-    isCustomEntry = true;
-  }
-
-  if (resolvedModelId) {
-    const modelRow = await prisma.catalogModel.findUnique({
-      where: { id: resolvedModelId },
-      select: { id: true, brandId: true, deviceTypeId: true, name: true, status: true },
-    });
-    if (!modelRow || modelRow.status !== "APPROVED") {
-      return NextResponse.json(
-        { error: "Selected model is invalid or unavailable." },
-        { status: 400 }
-      );
-    }
-    if (resolvedBrandId && modelRow.brandId !== resolvedBrandId) {
-      return NextResponse.json(
-        { error: "Selected model does not belong to the selected brand." },
-        { status: 400 }
-      );
-    }
-    if (resolvedDeviceTypeId && modelRow.deviceTypeId !== resolvedDeviceTypeId) {
-      return NextResponse.json(
-        { error: "Selected model does not match the selected device type." },
-        { status: 400 }
-      );
-    }
-    resolvedModel = modelRow.name;
-    resolvedBrandId = modelRow.brandId;
-    resolvedDeviceTypeId = modelRow.deviceTypeId;
-  } else {
-    isCustomEntry = true;
-  }
-
-  if (resolvedVariantId) {
-    const varRow = await prisma.catalogVariant.findUnique({
-      where: { id: resolvedVariantId },
-      select: { id: true, modelId: true, storage: true, ram: true, colorsJson: true },
-    });
-    if (!varRow || (resolvedModelId && varRow.modelId !== resolvedModelId)) {
-      return NextResponse.json(
-        { error: "Selected variant does not match the selected model." },
-        { status: 400 }
-      );
-    }
-    if (varRow.storage) resolvedStorage = varRow.storage;
-    if (varRow.ram) resolvedRam = varRow.ram;
-    const validColors = safeParseStringArray(varRow.colorsJson);
-    if (
-      resolvedColor &&
-      validColors.length > 0 &&
-      resolvedColor.toLowerCase() !== "other" &&
-      !validColors.some((c) => c.toLowerCase() === resolvedColor.toLowerCase())
-    ) {
-      return NextResponse.json(
-        { error: "Selected color is not valid for this model variant." },
+        { error: "Brand, model, and storage/primary spec are required." },
         { status: 400 }
       );
     }
   }
 
-  const standardizedTitle =
-    buildStandardizedTitle({
-      category: d.category,
-      brand: resolvedBrand,
-      model: resolvedModel,
-      storage: resolvedStorage,
-      ram: resolvedRam,
-      color: resolvedColor,
-    }) || d.title;
+  // 4. Reject sensitive identifiers (full plates, VIN/chassis, Aadhaar, PAN) in free-text fields
+  for (const fieldVal of [d.title, d.description, d.defectsNote, d.locality]) {
+    const piiErr = detectSensitiveAssetIdentifier(fieldVal);
+    if (piiErr) {
+      return NextResponse.json({ error: piiErr }, { status: 400 });
+    }
+  }
 
-  // Objective #6: Strict mandatory category-specific fields BEFORE approval
-  const specCheck = validateCategorySpecs(d.category, d.categorySpecs);
+  // 5. Dynamic DB-driven specification validation (prevents unknown keys / option spoofing)
+  const specFields = resolveSpecFieldsForCategory(
+    fullConfig.specFields,
+    verticalRow.id,
+    catRow.id
+  );
+  const specCheck = validateDynamicCategorySpecs(specFields, d.categorySpecs);
   if (!specCheck.ok) {
     return NextResponse.json(
       {
-        error: `Missing mandatory ${d.category} specs: ${specCheck.missing.join(", ")}`,
+        error: specCheck.error || `Missing mandatory fields: ${specCheck.missing.join(", ")}`,
         missingSpecs: specCheck.missing,
       },
       { status: 400 }
     );
   }
 
-  // Objective #4: Anti-dealer cap — max 3 active listings per end-user
+  const standardizedTitle =
+    verticalRow.id === "electronics"
+      ? buildStandardizedTitle({
+          category: d.category,
+          brand: resolvedBrand,
+          model: resolvedModel,
+          storage: resolvedStorage,
+          ram: resolvedRam,
+          color: resolvedColor,
+        }) || d.title
+      : buildVerticalListingTitle({
+          verticalId: verticalRow.id,
+          categoryLabel: catRow.label,
+          brand: resolvedBrand,
+          model: resolvedModel,
+          storage: resolvedStorage,
+          purchaseYear: d.purchaseYear,
+          locality: d.locality,
+          specs: specCheck.sanitized,
+          fallbackTitle: d.title,
+        });
+
+  // 6. Configurable per-vertical active listing cap (DB-driven — no code change needed!)
   const activeCount = await prisma.listing.count({
     where: {
       sellerId: user.id,
+      verticalId: verticalRow.id,
       status: { in: ["ACTIVE", "RESERVED"] },
       approvalStatus: { in: ["APPROVED", "PENDING_REVIEW"] },
     },
   });
-  if (activeCount >= MAX_ACTIVE_LISTINGS_PER_USER && !user.isAdmin) {
+  if (activeCount >= verticalRow.maxActiveListings && !user.isAdmin) {
     return NextResponse.json(
       {
-        error: `End-user limit reached (${MAX_ACTIVE_LISTINGS_PER_USER} active listings max). Mark an existing gadget Sold before posting another — no dealers allowed.`,
+        error: `Active listing limit reached for ${verticalRow.label} (${verticalRow.maxActiveListings} max). Mark an existing listing Sold before posting another.`,
         code: "DEALER_LIMIT",
       },
       { status: 403 }
     );
   }
 
-  // Objective #1: Anti-spam velocity limit (max 3 posts per 24h)
+  // 7. Anti-spam velocity limit (24h)
   const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const recentPosts = await prisma.listing.count({
     where: { sellerId: user.id, createdAt: { gte: dayAgo } },
   });
   if (recentPosts >= MAX_POSTS_PER_24H && !user.isAdmin) {
     return NextResponse.json(
-      { error: "Daily posting limit reached (3/24h) to prevent spam." },
+      { error: `Daily posting limit reached (${MAX_POSTS_PER_24H}/24h) to prevent spam.` },
       { status: 429 }
     );
   }
 
-  // Objective #1: Duplicate listing blocker
-  const duplicate = await prisma.listing.findFirst({
-    where: {
-      sellerId: user.id,
-      brand: resolvedBrand,
-      model: resolvedModel,
-      storage: resolvedStorage,
-      status: "ACTIVE",
-      approvalStatus: { in: ["APPROVED", "PENDING_REVIEW"] },
-    },
-  });
-  if (duplicate) {
-    return NextResponse.json(
-      {
-        error:
-          "Duplicate listing blocked: you already have an active post for this exact brand, model & storage.",
+  // 8. Duplicate listing blocker (catalog verticals)
+  if (resolvedBrand && resolvedModel && resolvedStorage) {
+    const duplicate = await prisma.listing.findFirst({
+      where: {
+        sellerId: user.id,
+        verticalId: verticalRow.id,
+        brand: resolvedBrand,
+        model: resolvedModel,
+        storage: resolvedStorage,
+        status: "ACTIVE",
+        approvalStatus: { in: ["APPROVED", "PENDING_REVIEW"] },
       },
-      { status: 409 }
-    );
+    });
+    if (duplicate) {
+      return NextResponse.json(
+        {
+          error:
+            "Duplicate listing blocked: you already have an active post for this exact item.",
+        },
+        { status: 409 }
+      );
+    }
   }
 
-  // Objective #5: Realistic pricing calculation + verdict
-  const pricing = suggestRealisticPrice({
-    category: d.category,
-    brand: resolvedBrand,
-    model: resolvedModel,
-    purchaseYear: d.purchaseYear,
-    conditionGrade: d.conditionGrade,
-    batteryHealth: d.batteryHealth ?? null,
-    billAvailable: d.billAvailable,
-    warrantyActive: d.warrantyActive,
-    previousRepairs: d.previousRepairs,
-    askingPrice: d.priceInr,
-  });
+  // 9. Realistic pricing only when vertical supports it (no fabricated estimates for Properties/Vehicles/Furniture!)
+  const pricing = verticalRow.supportsPriceEstimate
+    ? suggestRealisticPrice({
+        category: d.category,
+        brand: resolvedBrand,
+        model: resolvedModel,
+        purchaseYear: d.purchaseYear,
+        conditionGrade: d.conditionGrade,
+        batteryHealth: d.batteryHealth ?? null,
+        billAvailable: d.billAvailable,
+        warrantyActive: d.warrantyActive,
+        previousRepairs: d.previousRepairs,
+        askingPrice: d.priceInr,
+      })
+    : { low: 0, high: 0, verdict: "FAIR" as const };
 
-  // Objective #1 & #4: Automated spam & dealer text scan
+  // 10. Vertical-specific spam, dealer/broker & fraud scan
   const scan = scanListingForSpamAndDealer({
+    verticalId: verticalRow.id,
     title: standardizedTitle,
     description: d.description,
     defectsNote: d.defectsNote,
@@ -434,7 +627,7 @@ export async function POST(req: NextRequest) {
   if (scan.hardReject) {
     return NextResponse.json(
       {
-        error: `Listing blocked by Nivaar anti-spam / anti-dealer shield: ${scan.summaryNote}`,
+        error: `Listing blocked by Nivaar anti-spam / policy shield: ${scan.summaryNote}`,
         flags: [...scan.dealerReasons, ...scan.spamFlags],
       },
       { status: 400 }
@@ -446,9 +639,12 @@ export async function POST(req: NextRequest) {
   const created = await prisma.listing.create({
     data: {
       sellerId: user.id,
+      verticalId: verticalRow.id,
+      transactionType: d.transactionType,
+      ownerDeclaration: d.ownerDeclaration,
       title: standardizedTitle,
       description: d.description,
-      category: d.category,
+      category: catRow.id,
       deviceType: resolvedDeviceType,
       brand: resolvedBrand,
       model: resolvedModel,
@@ -460,7 +656,9 @@ export async function POST(req: NextRequest) {
       catalogVariantId: resolvedVariantId,
       customEntry: isCustomEntry,
       purchaseYear: d.purchaseYear,
-      categorySpecs: JSON.stringify(d.categorySpecs),
+      // Dual-write legacy TEXT column and indexed JSONB specsData during rollout
+      categorySpecs: JSON.stringify(specCheck.sanitized),
+      specsData: specCheck.sanitized as Prisma.InputJsonValue,
       priceInr: d.priceInr,
       fairLowInr: pricing.low,
       fairHighInr: pricing.high,
@@ -473,13 +671,13 @@ export async function POST(req: NextRequest) {
       boxAvailable: d.boxAvailable,
       warrantyActive: d.warrantyActive,
       warrantyNote: d.warrantyActive ? d.warrantyNote || "Under Warranty" : "Expired",
-      // Mask seller-entered IMEI/serial immediately; never self-certify as independently checked
-      imeiMasked: d.imeiMasked
-        ? `••••${d.imeiMasked.replace(/\s|-/g, "").slice(-4)}`
-        : "",
+      imeiMasked:
+        verticalRow.id === "electronics" && d.imeiMasked
+          ? `••••${d.imeiMasked.replace(/\s|-/g, "").slice(-4)}`
+          : "",
       imeiChecked: false,
-      screenCondition: d.screenCondition,
-      bodyCondition: d.bodyCondition,
+      screenCondition: d.screenCondition || "N/A",
+      bodyCondition: d.bodyCondition || "N/A",
       portsOk: d.portsOk,
       previousRepairs: d.previousRepairs,
       defectsNote: d.defectsNote || (d.previousRepairs ? "Repair disclosed" : "None disclosed"),
@@ -500,8 +698,8 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  // Queue user-submitted brand/model/variant entries for admin catalog review (prevents duplicates!)
-  if (isCustomEntry && resolvedDeviceTypeId) {
+  // Queue user-submitted brand/model/variant entries for admin catalog review
+  if (catRow.supportsCatalog && isCustomEntry && resolvedDeviceTypeId) {
     const kind =
       !resolvedBrandId && !resolvedModelId
         ? "BRAND_AND_MODEL"
@@ -513,39 +711,42 @@ export async function POST(req: NextRequest) {
     const normBrand = normalizeCatalogKey(resolvedBrand);
     const normModel = normalizeCatalogKey(resolvedModel);
 
-    const existingSub = await prisma.catalogSubmission.findFirst({
-      where: {
-        deviceTypeId: resolvedDeviceTypeId,
-        normalizedBrandName: normBrand,
-        normalizedModelName: normModel,
-        ...(kind === "VARIANT"
-          ? { storage: resolvedStorage, ram: resolvedRam }
-          : {}),
-        status: "PENDING",
-      },
-      select: { id: true },
-    });
-    if (!existingSub) {
-      await prisma.catalogSubmission
-        .create({
-          data: {
-            kind,
-            categoryId: d.category,
-            deviceTypeId: resolvedDeviceTypeId,
-            brandId: resolvedBrandId,
-            brandName: resolvedBrand,
-            normalizedBrandName: normBrand,
-            modelName: resolvedModel,
-            normalizedModelName: normModel,
-            storage: resolvedStorage,
-            ram: resolvedRam,
-            color: resolvedColor,
-            listingId: created.id,
-            submittedById: user.id,
-            status: "PENDING",
-          },
-        })
-        .catch(() => {});
+    if (normBrand) {
+      const existingSub = await prisma.catalogSubmission.findFirst({
+        where: {
+          deviceTypeId: resolvedDeviceTypeId,
+          normalizedBrandName: normBrand,
+          normalizedModelName: normModel,
+          ...(kind === "VARIANT"
+            ? { storage: resolvedStorage, ram: resolvedRam }
+            : {}),
+          status: "PENDING",
+        },
+        select: { id: true },
+      });
+      if (!existingSub) {
+        await prisma.catalogSubmission
+          .create({
+            data: {
+              verticalId: verticalRow.id,
+              kind,
+              categoryId: d.category,
+              deviceTypeId: resolvedDeviceTypeId,
+              brandId: resolvedBrandId,
+              brandName: resolvedBrand,
+              normalizedBrandName: normBrand,
+              modelName: resolvedModel,
+              normalizedModelName: normModel,
+              storage: resolvedStorage,
+              ram: resolvedRam,
+              color: resolvedColor,
+              listingId: created.id,
+              submittedById: user.id,
+              status: "PENDING",
+            },
+          })
+          .catch(() => {});
+      }
     }
   }
 

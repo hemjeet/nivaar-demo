@@ -32,22 +32,34 @@ const safeBillUrl = z
   );
 
 export const createListingSchema = z.object({
-  category: z.enum([
-    "phones",
-    "laptops",
-    "pc",
-    "desktops",
-    "audio",
-    "cameras",
-    "gaming",
-    "appliances",
-  ]),
+  verticalId: z
+    .string()
+    .trim()
+    .min(2)
+    .max(50)
+    .regex(/^[a-z0-9-]+$/, "Invalid vertical ID")
+    .optional()
+    .default("electronics"),
+  category: z
+    .string()
+    .trim()
+    .min(2, "Category is required")
+    .max(60)
+    .regex(/^[a-z0-9-]+$/, "Invalid category ID"),
+  transactionType: z
+    .enum(["SALE", "RENT", "LEASE", "PG"])
+    .optional()
+    .default("SALE"),
+  ownerDeclaration: z
+    .enum(["INDIVIDUAL_OWNER", "AUTHORIZED_OWNER"])
+    .optional()
+    .default("INDIVIDUAL_OWNER"),
   deviceType: z.string().trim().max(80).optional().default(""),
-  brand: z.string().trim().min(1, "Brand is required").max(60),
-  model: z.string().trim().min(1, "Model is required").max(100),
+  brand: z.string().trim().max(80).optional().default(""),
+  model: z.string().trim().max(120).optional().default(""),
   title: z.string().trim().min(4, "Title must be at least 4 characters").max(120),
-  description: z.string().trim().min(15, "Add an honest description (min 15 chars)").max(1500),
-  storage: z.string().trim().min(1, "Storage or primary spec is required").max(60),
+  description: z.string().trim().min(15, "Add an honest description (min 15 chars)").max(2000),
+  storage: z.string().trim().max(80).optional().default(""),
   ram: z.string().trim().max(60).optional().default(""),
   color: z.string().trim().max(50).optional().default(""),
   catalogDeviceTypeId: z.string().trim().max(80).nullable().optional(),
@@ -55,11 +67,11 @@ export const createListingSchema = z.object({
   catalogModelId: z.string().trim().max(80).nullable().optional(),
   catalogVariantId: z.string().trim().max(80).nullable().optional(),
   customEntry: z.boolean().optional().default(false),
-  purchaseYear: z.coerce.number().int().min(2015).max(2027),
-  categorySpecs: z.record(z.string(), z.union([z.string(), z.number()])).default({}),
-  priceInr: z.coerce.number().int().min(500, "Price must be at least ₹500").max(2000000),
+  purchaseYear: z.coerce.number().int().min(1950).max(2027),
+  categorySpecs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).default({}),
+  priceInr: z.coerce.number().int().min(100, "Price must be at least ₹100").max(1000000000),
   negotiable: z.boolean().default(true),
-  conditionGrade: z.enum(CONDITION_GRADES),
+  conditionGrade: z.enum(CONDITION_GRADES).optional().default("Good"),
   batteryHealth: z.coerce.number().int().min(50).max(100).nullable().optional(),
   billAvailable: z.boolean().default(false),
   billUrl: safeBillUrl.nullable().optional(),
@@ -68,14 +80,14 @@ export const createListingSchema = z.object({
   warrantyNote: z.string().trim().max(120).optional().default("Expired"),
   imeiMasked: z.string().trim().max(40).optional().default(""),
   imeiChecked: z.boolean().default(false),
-  screenCondition: z.string().trim().min(1).max(100),
-  bodyCondition: z.string().trim().min(1).max(100),
+  screenCondition: z.string().trim().max(100).optional().default("N/A"),
+  bodyCondition: z.string().trim().max(100).optional().default("N/A"),
   portsOk: z.boolean().default(true),
   previousRepairs: z.boolean().default(false),
   defectsNote: z.string().trim().max(300).optional().default("None disclosed"),
   endUserDeclared: z.literal(true, {
     errorMap: () => ({
-      message: "You must confirm you are an individual owner — not a dealer or broker.",
+      message: "You must confirm the individual owner / non-dealer declaration.",
     }),
   }),
   city: cityField,
@@ -83,11 +95,11 @@ export const createListingSchema = z.object({
   meetupZone: z.string().trim().max(120).optional().default(""),
   photos: z
     .array(safeMediaUrl)
-    .min(2, "Please upload at least 2 product photos")
-    .max(6, "You can upload up to 6 product photos")
+    .min(2, "Please upload at least 2 photos")
+    .max(12, "Too many photos uploaded")
     .refine(
       (arr) => new Set(arr).size >= 2,
-      "Please upload at least 2 distinct product photos"
+      "Please upload at least 2 distinct photos"
     ),
 });
 

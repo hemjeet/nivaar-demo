@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
+import { getMarketplaceConfigForViewer } from "@/lib/marketplaceConfig";
 import { safeParseSpecRecord, safeParseStringArray } from "@/lib/catalogUtils";
 
 export const dynamic = "force-dynamic";
@@ -7,20 +9,16 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const scope = searchParams.get("scope") || "categories";
+  const verticalFilter = (searchParams.get("verticalId") || "").trim();
   const q = (searchParams.get("q") || "").trim();
 
   try {
     if (scope === "categories") {
-      const categories = await prisma.catalogCategory.findMany({
-        where: { isActive: true },
-        orderBy: { sortOrder: "asc" },
-        include: {
-          deviceTypes: {
-            where: { isActive: true },
-            orderBy: { sortOrder: "asc" },
-          },
-        },
-      });
+      const user = await getCurrentUser();
+      const config = await getMarketplaceConfigForViewer(Boolean(user?.isAdmin));
+      const categories = verticalFilter
+        ? config.categories.filter((c) => c.verticalId === verticalFilter)
+        : config.categories;
       return NextResponse.json({ categories });
     }
 

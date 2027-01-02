@@ -22,10 +22,91 @@ export interface PublicUserDTO {
   createdAt: string;
 }
 
+export type RolloutStage = "off" | "admin_only" | "beta" | "public";
+
+export interface VerticalDTO {
+  id: string;
+  slug: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  iconKey: string;
+  sortOrder: number;
+  isEnabled: boolean;
+  rolloutStage: RolloutStage;
+  maxActiveListings: number;
+  minPhotos: number;
+  maxPhotos: number;
+  maxPriceInr: number;
+  transactionTypes: string[];
+  supportsPriceEstimate: boolean;
+  cardLayout: string;
+  safetyNotice: string;
+  config: Record<string, unknown>;
+}
+
+export interface CategoryDeviceTypeLite {
+  id: string;
+  categoryId: string;
+  slug: string;
+  label: string;
+  specKey: string;
+  hasScreen: boolean;
+  hasBattery: boolean;
+}
+
+export interface CategoryConfigDTO {
+  id: string;
+  slug: string;
+  verticalId: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  iconKey: string;
+  sortOrder: number;
+  isEnabled: boolean;
+  rolloutStage: RolloutStage;
+  supportsCatalog: boolean;
+  formConfig: Record<string, unknown>;
+  deviceTypes: CategoryDeviceTypeLite[];
+}
+
+export interface SpecFieldConfigDTO {
+  id: string;
+  verticalId: string | null;
+  categoryId: string | null;
+  fieldKey: string;
+  label: string;
+  placeholder: string;
+  fieldType: "text" | "number" | "select" | "multiselect" | "boolean" | "year";
+  options: string[];
+  unit: string;
+  required: boolean;
+  isFilterable: boolean;
+  filterType: "exact" | "min" | "max" | "range";
+  showOnCard: boolean;
+  cardOrder: number;
+  specGroup: string;
+  validation: Record<string, unknown>;
+  isSensitive: boolean;
+  allowOther: boolean;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface MarketplaceConfigDTO {
+  verticals: VerticalDTO[];
+  categories: CategoryConfigDTO[];
+  specFields: SpecFieldConfigDTO[];
+}
+
 export interface ListingDTO {
   id: string;
   sellerId: string;
   seller: PublicUserDTO;
+  verticalId?: string;
+  transactionType?: string;
+  ownerDeclaration?: string;
   title: string;
   description: string;
   category: string;

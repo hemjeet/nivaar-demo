@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { suggestRealisticPrice } from "@/lib/pricing";
+import { loadFullMarketplaceConfig } from "@/lib/marketplaceConfig";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -17,12 +18,23 @@ export async function GET(req: NextRequest) {
   const askingRaw = searchParams.get("askingPrice");
   const askingPrice = askingRaw ? Number(askingRaw) : undefined;
 
-  // Blend in comparable approved NCR listings when available
+  const config = await loadFullMarketplaceConfig();
+  const catCfg = config.categories.find((c) => c.id === category);
+  const vertCfg = catCfg
+    ? config.verticals.find((v) => v.id === catCfg.verticalId)
+    : config.verticals.find((v) => v.id === "electronics");
+
+  if (vertCfg && !vertCfg.supportsPriceEstimate) {
+    return NextResponse.json({ suggestion: null });
+  }
+
+  // Blend in comparable approved listings in the same vertical/category when available
   let marketCompsMid: number | null = null;
   if (brand.trim() && model.trim()) {
     const comps = await prisma.listing.findMany({
       where: {
         category,
+        verticalId: vertCfg?.id || "electronics",
         approvalStatus: "APPROVED",
         brand: { contains: brand.trim(), mode: "insensitive" },
         model: { contains: model.trim().split(" ")[0], mode: "insensitive" },
