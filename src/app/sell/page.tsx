@@ -302,6 +302,17 @@ export default function SellPage() {
     supportsCatalog &&
     isVehicles &&
     category !== "vehicle-parts-accessories";
+  const isMotorizedVehicle =
+    isVehicles &&
+    ["cars", "motorcycles", "scooters", "commercial-vehicles"].includes(category);
+  const engineCcPlaceholder =
+    category === "cars"
+      ? "e.g. 1197 cc, 1498 cc, or 61 kWh EV"
+      : category === "motorcycles"
+        ? "e.g. 648 cc, 349 cc, 155 cc (or kWh for EV)"
+        : category === "scooters"
+          ? "e.g. 124 cc, 109.5 cc, or 3.7 kWh EV"
+          : "e.g. 2523 cc, 1498 cc, or EV kWh";
   const supportsCondition = activeVertical
     ? activeVertical.config.supportsConditionGrade !== false
     : true;
@@ -1460,21 +1471,47 @@ export default function SellPage() {
                       </div>
                     )}
 
-                    {/* Storage / Variant / Size */}
-                    <label className="space-y-1.5 block">
-                      <span className="font-semibold text-[#172522]">
-                        {primaryLabel} {isElectronics && <span className="text-rose-600">*</span>}
-                      </span>
-                      <input
-                        value={storage}
-                        onChange={(e) => setStorage(e.target.value)}
-                        readOnly={Boolean(activeVariant?.storage)}
-                        placeholder={primaryPlaceholder}
-                        className={`input-field ${
-                          activeVariant?.storage ? "bg-[#F2F5F2] text-[#124B43] font-medium" : ""
-                        }`}
-                      />
-                    </label>
+                    {/* Storage / Variant / Size (hide duplicate locked box when motorized vehicle already has Variant selected) */}
+                    {!(isMotorizedVehicle && activeVariant?.storage) && (
+                      <label className="space-y-1.5 block">
+                        <span className="font-semibold text-[#172522]">
+                          {primaryLabel} {isElectronics && <span className="text-rose-600">*</span>}
+                        </span>
+                        <input
+                          value={storage}
+                          onChange={(e) => setStorage(e.target.value)}
+                          readOnly={Boolean(activeVariant?.storage)}
+                          placeholder={primaryPlaceholder}
+                          className={`input-field ${
+                            activeVariant?.storage ? "bg-[#F2F5F2] text-[#124B43] font-medium" : ""
+                          }`}
+                        />
+                      </label>
+                    )}
+
+                    {/* Free-text Engine CC / Capacity for motorized vehicles */}
+                    {isMotorizedVehicle && (
+                      <label className="space-y-1.5 block">
+                        <span className="font-semibold text-[#172522]">
+                          Engine CC / Capacity{" "}
+                          <span className="text-[12px] font-normal text-[#667570]">
+                            (optional)
+                          </span>
+                        </span>
+                        <input
+                          value={categorySpecs.engineCc || ""}
+                          onChange={(e) =>
+                            setCategorySpecs((prev) => ({
+                              ...prev,
+                              engineCc: e.target.value,
+                            }))
+                          }
+                          placeholder={engineCcPlaceholder}
+                          maxLength={40}
+                          className="input-field"
+                        />
+                      </label>
+                    )}
 
                     {/* RAM (Electronics only!) */}
                     {isElectronics && (
@@ -1592,7 +1629,9 @@ export default function SellPage() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13px]">
-                    {specDefs.map((field) => {
+                    {specDefs
+                      .filter((field) => !(isMotorizedVehicle && field.fieldKey === "engineCc"))
+                      .map((field) => {
                       const val = categorySpecs[field.fieldKey] || "";
                       const isOtherCustom = Boolean(customSpecKeys[field.fieldKey]);
                       const isRera = field.fieldKey === "reraId";
