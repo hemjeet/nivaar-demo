@@ -1,58 +1,13 @@
-export const INDIA_CITIES = [
-  "Ahmedabad",
-  "Bengaluru",
-  "Bhopal",
-  "Bhubaneswar",
-  "Chandigarh",
-  "Chennai",
-  "Coimbatore",
-  "Dehradun",
-  "Delhi",
-  "Faridabad",
-  "Ghaziabad",
-  "Goa",
-  "Greater Noida",
-  "Gurugram",
-  "Guwahati",
-  "Hyderabad",
-  "Indore",
-  "Jaipur",
-  "Kanpur",
-  "Kochi",
-  "Kolkata",
-  "Lucknow",
-  "Mohali",
-  "Mumbai",
-  "Mysuru",
-  "Nagpur",
-  "Navi Mumbai",
-  "Noida",
-  "Patna",
-  "Pune",
-  "Surat",
-  "Thane",
-  "Vadodara",
-  "Visakhapatnam",
-] as const;
+import { INDIA_CITY_ALIASES, INDIA_CITY_RECORDS } from "./indiaCities";
+
+export const INDIA_CITIES: string[] = Array.from(
+  new Set(INDIA_CITY_RECORDS.map((c) => c.name))
+).sort((a, b) => a.localeCompare(b));
 
 export const NCR_CITIES = INDIA_CITIES;
 export type IndiaCity = string;
 
-const CITY_ALIASES: Record<string, string> = {
-  bangalore: "Bengaluru",
-  "new delhi": "Delhi",
-  "delhi ncr": "Delhi",
-  gurgaon: "Gurugram",
-  bombay: "Mumbai",
-  calcutta: "Kolkata",
-  madras: "Chennai",
-  cochin: "Kochi",
-  mysore: "Mysuru",
-  baroda: "Vadodara",
-  vizag: "Visakhapatnam",
-  panaji: "Goa",
-  "greater noida west": "Greater Noida",
-};
+const CITY_ALIASES: Record<string, string> = INDIA_CITY_ALIASES;
 
 /**
  * Normalizes reverse-geocoded or IP-detected Indian city names

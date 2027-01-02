@@ -34,6 +34,7 @@ import { buildStandardizedTitle } from "@/lib/catalogUtils";
 import type { RealisticPriceSuggestion } from "@/lib/pricing";
 import { useApp } from "@/components/AppProvider";
 import { SearchableSelect } from "@/components/SearchableSelect";
+import { CitySelect } from "@/components/CitySelect";
 
 interface CatalogDeviceTypeDTO {
   id: string;
@@ -1716,28 +1717,20 @@ export default function SellPage() {
                     </button>
                   </div>
                 ) : (
-                  <select
-                    value={INDIA_CITIES.some((c) => c === city) ? city : "__other__"}
-                    onChange={(e) => {
-                      if (e.target.value === "__other__") {
-                        setCustomCityMode(true);
-                        setCity("");
-                        setMeetupZone("");
-                      } else {
-                        const nextCity = e.target.value;
-                        setCity(nextCity);
-                        setMeetupZone("");
-                      }
+                  <CitySelect
+                    value={city}
+                    onChange={(nextCity) => {
+                      setCity(nextCity);
+                      setMeetupZone("");
                     }}
-                    className="input-field"
-                  >
-                    {INDIA_CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                    <option value="__other__">Other Indian city...</option>
-                  </select>
+                    onSelectOther={() => {
+                      setCustomCityMode(true);
+                      setCity("");
+                      setMeetupZone("");
+                    }}
+                    otherLabel="Other Indian city not listed"
+                    ariaLabel="Select city in India"
+                  />
                 )}
               </div>
               <label className="space-y-1.5 block">

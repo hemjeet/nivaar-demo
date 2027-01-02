@@ -12,7 +12,6 @@ import {
   Laptop,
   LayoutGrid,
   LocateFixed,
-  MapPin,
   Monitor,
   Search,
   ShieldCheck,
@@ -22,10 +21,11 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { CATEGORIES, INDIA_CITIES, normalizeDetectedCity } from "@/lib/constants";
+import { CATEGORIES, normalizeDetectedCity } from "@/lib/constants";
 import { getSpecFieldsForCategory } from "@/lib/categorySpecs";
 import type { ListingDTO } from "@/lib/types";
 import { ListingCard } from "./ListingCard";
+import { CitySelect } from "./CitySelect";
 import { useApp } from "./AppProvider";
 
 const ICON_MAP: Record<
@@ -687,12 +687,12 @@ export function MarketplaceFeed({
           </div>
 
           <div className="flex items-center gap-2 border-t sm:border-t-0 sm:border-l border-[#E3E7DF] pt-1.5 sm:pt-0 sm:pl-2">
-            <div className="flex-1 sm:flex-none flex items-center gap-1 text-[13px] font-medium text-[#172522] px-1.5">
-              <MapPin className="w-4 h-4 text-[#124B43] shrink-0" />
-              <select
+            <div className="flex-1 sm:flex-none flex items-center text-[13px] font-medium text-[#172522] px-1">
+              <CitySelect
+                variant="inline"
                 value={city}
-                onChange={(e) => {
-                  const next = e.target.value;
+                allowAllIndia
+                onChange={(next) => {
                   setLoading(true);
                   setCity(next);
                   try {
@@ -700,20 +700,8 @@ export function MarketplaceFeed({
                     else window.localStorage.setItem("nivaar_city", next);
                   } catch {}
                 }}
-                aria-label="Select city in India"
-                className="w-full sm:w-auto bg-transparent py-1 focus:outline-none font-semibold"
-              >
-                <option value="All India">All India</option>
-                {city !== "All India" &&
-                  !INDIA_CITIES.some((c) => c === city) && (
-                    <option value={city}>{city}</option>
-                  )}
-                {INDIA_CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Select city in India"
+              />
             </div>
             <button
               type="button"

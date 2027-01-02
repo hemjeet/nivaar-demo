@@ -9,9 +9,9 @@ import {
   MailCheck,
   X,
 } from "lucide-react";
-import { INDIA_CITIES } from "@/lib/constants";
 import type { PublicUserDTO } from "@/lib/types";
 import { ChatDrawer } from "./ChatDrawer";
+import { CitySelect } from "./CitySelect";
 
 interface AppUser extends PublicUserDTO {
   phone?: string | null;
@@ -113,6 +113,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [regPassword, setRegPassword] = useState("");
   const [showRegPw, setShowRegPw] = useState(false);
   const [regCity, setRegCity] = useState<string>("Delhi");
+  const [regCustomCity, setRegCustomCity] = useState(false);
   const [regEndUser, setRegEndUser] = useState(false);
   const [regAgeConfirmed, setRegAgeConfirmed] = useState(false);
   const [regPoliciesAccepted, setRegPoliciesAccepted] = useState(false);
@@ -515,27 +516,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   </label>
 
                   {/* City */}
-                  <label className="space-y-1 block">
-                    <span className="font-semibold text-[#172522]">
-                      City <span className="text-rose-600">*</span>
-                    </span>
-                    <select
-                      required
-                      value={regCity}
-                      onChange={(e) => setRegCity(e.target.value)}
-                      onBlur={() => setRegTouched((t) => ({ ...t, city: true }))}
-                      className="input-field bg-white"
-                    >
-                      {INDIA_CITIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="space-y-1">
+                    {regCustomCity ? (
+                      <div className="space-y-1">
+                        <span className="font-semibold text-[#172522] block text-[13px]">
+                          City <span className="text-rose-600">*</span>
+                        </span>
+                        <div className="flex gap-1.5">
+                          <input
+                            required
+                            value={regCity}
+                            onChange={(e) => setRegCity(e.target.value)}
+                            onBlur={() => setRegTouched((t) => ({ ...t, city: true }))}
+                            placeholder="Enter your city or town"
+                            aria-invalid={Boolean((regTouched.city || regSubmitted) && cityError)}
+                            className={`input-field ${
+                              (regTouched.city || regSubmitted) && cityError
+                                ? "border-rose-400 focus:border-rose-500"
+                                : ""
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRegCustomCity(false);
+                              setRegCity("Delhi");
+                            }}
+                            className="px-2.5 rounded-[10px] border border-[#CFD6CC] text-[12px] text-[#53615D] hover:bg-[#F7F8F4] shrink-0"
+                          >
+                            List
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <CitySelect
+                        label="City"
+                        required
+                        value={regCity}
+                        onChange={(nextCity) => {
+                          setRegCity(nextCity);
+                          setRegTouched((t) => ({ ...t, city: true }));
+                        }}
+                        onSelectOther={() => {
+                          setRegCustomCity(true);
+                          setRegCity("");
+                        }}
+                        otherLabel="Other city not listed"
+                        error={Boolean((regTouched.city || regSubmitted) && cityError)}
+                      />
+                    )}
                     {(regTouched.city || regSubmitted) && cityError && (
                       <p className="text-[11px] font-medium text-rose-600">{cityError}</p>
                     )}
-                  </label>
+                  </div>
 
                   {/* Email */}
                   <label className="space-y-1 block">
