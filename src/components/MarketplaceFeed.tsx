@@ -105,6 +105,10 @@ export function MarketplaceFeed({
     if (paramCity) return normalizeDetectedCity(paramCity);
     return "All India";
   });
+  const cityRef = useRef(city);
+  useEffect(() => {
+    cityRef.current = city;
+  }, [city]);
   const [detectingLoc, setDetectingLoc] = useState(false);
   const [category, setCategory] = useState(searchParams.get("category") || "all");
   const [billOnly, setBillOnly] = useState(searchParams.get("bill") === "true");
@@ -220,6 +224,25 @@ export function MarketplaceFeed({
     }
   }, [buildParams, sort, priceValidationError]);
 
+  const applyCity = useCallback(
+    (next: string, manual: boolean) => {
+      if (manual && typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem("nivaar_city", next);
+          window.localStorage.setItem("nivaar_city_manual", "1");
+        } catch {}
+      }
+      if (next.toLowerCase() === cityRef.current.toLowerCase()) {
+        // City is unchanged — avoid leaving loading stuck waiting for an effect
+        void fetchListings();
+        return;
+      }
+      setLoading(true);
+      setCity(next);
+    },
+    [fetchListings]
+  );
+
   useEffect(() => {
     if (firstMountRef.current) {
       firstMountRef.current = false;
@@ -229,7 +252,8 @@ export function MarketplaceFeed({
           const saved = window.localStorage.getItem("nivaar_city");
           if (saved && saved !== "All India") {
             const norm = normalizeDetectedCity(saved);
-            if (norm) {
+            if (norm && norm.toLowerCase() !== cityRef.current.toLowerCase()) {
+              setLoading(true);
               setCity(norm);
               return;
             }
@@ -251,6 +275,10 @@ export function MarketplaceFeed({
       if (!detail) return;
       const norm = normalizeDetectedCity(detail);
       if (!norm) return;
+      if (norm.toLowerCase() === cityRef.current.toLowerCase()) {
+        showToast(`Showing listings in ${norm} — tap location to change`);
+        return;
+      }
       setLoading(true);
       setCity(norm);
       showToast(`Showing listings in ${norm} — tap location to change`);
@@ -260,6 +288,7 @@ export function MarketplaceFeed({
   }, [showToast]);
 
   const handleCategorySelect = (nextCat: string) => {
+    if (nextCat === category) return;
     setLoading(true);
     setFetchError("");
     setCategory(nextCat);
@@ -297,6 +326,23 @@ export function MarketplaceFeed({
   };
 
   const resetFilters = () => {
+    const alreadyDefault =
+      !q &&
+      city === "All India" &&
+      category === "all" &&
+      !billOnly &&
+      !warrantyOnly &&
+      !emailVerifiedOnly &&
+      !freshOnly &&
+      !minPrice &&
+      !maxPrice &&
+      !storageFilter &&
+      !ramFilter &&
+      !minBattery &&
+      !specKey &&
+      !specVal &&
+      sort === "newest";
+    if (alreadyDefault) return;
     // Synchronously set loading=true so skeletons show instead of empty-state flicker!
     setLoading(true);
     setFetchError("");
@@ -594,12 +640,7 @@ export function MarketplaceFeed({
         showToast("Could not detect your city — please pick one manually.");
         return;
       }
-      setLoading(true);
-      setCity(norm);
-      try {
-        window.localStorage.setItem("nivaar_city", norm);
-        window.localStorage.setItem("nivaar_city_manual", "1");
-      } catch {}
+      applyCity(norm, true);
       showToast(`Showing all listings in ${norm}${label}`);
     };
 
@@ -728,14 +769,7 @@ export function MarketplaceFeed({
                 allowAllIndia
                 onUseCurrentLocation={handleDetectLocation}
                 detectingLocation={detectingLoc}
-                onChange={(next) => {
-                  setLoading(true);
-                  setCity(next);
-                  try {
-                    window.localStorage.setItem("nivaar_city", next);
-                    window.localStorage.setItem("nivaar_city_manual", "1");
-                  } catch {}
-                }}
+                onChange={(next) => applyCity(next, true)}
                 ariaLabel="Select city in India"
               />
             </div>
@@ -963,14 +997,7 @@ export function MarketplaceFeed({
               {city !== "All India" && city !== "All NCR" && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setLoading(true);
-                    setCity("All India");
-                    try {
-                      window.localStorage.setItem("nivaar_city", "All India");
-                      window.localStorage.setItem("nivaar_city_manual", "1");
-                    } catch {}
-                  }}
+                  onClick={() => applyCity("All India", true)}
                   className="brand-btn px-5 py-2.5 rounded-[10px] text-[14px]"
                 >
                   View All India listings
