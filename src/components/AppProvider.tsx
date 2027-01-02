@@ -102,8 +102,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authTab, setAuthTab] = useState<AuthTab>("login");
   const [toast, setToast] = useState<string | null>(null);
 
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatThreadId, setChatThreadId] = useState<string | null>(null);
+  const [openThreadIds, setOpenThreadIds] = useState<string[]>([]);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [chatFocusReq, setChatFocusReq] = useState<{
+    threadId: string;
+    seq: number;
+  } | null>(null);
 
   const [authError, setAuthError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -239,6 +243,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     setUser(null);
+    setOpenThreadIds([]);
+    setInboxOpen(false);
+    setChatFocusReq(null);
     showToast("Signed out");
   }, [showToast]);
 
@@ -397,6 +404,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const openThreadWindow = useCallback((threadId: string) => {
+    setOpenThreadIds((prev) => [
+      ...prev.filter((id) => id !== threadId),
+      threadId,
+    ]);
+    setChatFocusReq((prev) => ({ threadId, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
+  const closeThreadWindow = useCallback((threadId: string) => {
+    setOpenThreadIds((prev) => prev.filter((id) => id !== threadId));
+  }, []);
+
+  const closeInboxWindow = useCallback(() => setInboxOpen(false), []);
+
   const openChatDrawer = useCallback(
     async (threadId?: string, listingId?: string) => {
       if (!user) {
@@ -405,8 +426,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (threadId) {
-        setChatThreadId(threadId);
-        setChatOpen(true);
+        openThreadWindow(threadId);
         return;
       }
       if (listingId) {
@@ -426,16 +446,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
           return;
         }
-        setChatThreadId(data.threadId);
-        setChatOpen(true);
+        openThreadWindow(data.threadId);
         return;
       }
-      setChatOpen(true);
+      setInboxOpen((v) => !v);
     },
-    [user, openAuthModal, showToast, router]
+    [user, openAuthModal, openThreadWindow, showToast, router]
   );
 
-  const closeChatDrawer = useCallback(() => setChatOpen(false), []);
+  const closeChatDrawer = useCallback(() => {
+    setOpenThreadIds([]);
+    setInboxOpen(false);
+  }, []);
 
   return (
     <AppContext.Provider
@@ -1083,9 +1105,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       )}
 
       <ChatDrawer
-        open={chatOpen}
-        initialThreadId={chatThreadId}
-        onClose={closeChatDrawer}
+        openThreadIds={openThreadIds}
+        inboxOpen={inboxOpen}
+        focusRequest={chatFocusReq}
+        onOpenThread={openThreadWindow}
+        onCloseThread={closeThreadWindow}
+        onCloseInbox={closeInboxWindow}
+        onOpenInbox={() => setInboxOpen(true)}
       />
 
       {toast && (
