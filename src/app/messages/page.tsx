@@ -49,53 +49,75 @@ export default function MessagesPage() {
 
   const sendMsg = async (text: string) => {
     if (!activeId || !text.trim()) return;
-    const res = await fetch(`/api/chats/${activeId}/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ body: text.trim(), kind: "TEXT" }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setMessages((p) => [...p, data.message]);
-      setDraft("");
-      loadThreads();
+    try {
+      const res = await fetch(`/api/chats/${activeId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: text.trim(), kind: "TEXT" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setMessages((p) => [...p, data.message]);
+        setDraft("");
+        loadThreads();
+      } else {
+        showToast(data.error || "Message failed to send");
+      }
+    } catch {
+      showToast("Network error — message not sent");
     }
   };
 
   const sendOffer = async () => {
     if (!activeId || !activeThread) return;
     const amt = Number(offerAmt);
-    if (!amt || amt < 100) return;
-    const res = await fetch(`/api/chats/${activeId}/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        body: activeThread.listing.meetupZone
-          ? `Offer: ${formatINR(amt)} for meetup at ${activeThread.listing.meetupZone}`
-          : `Offer: ${formatINR(amt)} (${activeThread.listing.city})`,
-        kind: "OFFER",
-        offerAmountInr: amt,
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setMessages((p) => [...p, data.message]);
-      setShowOffer(false);
-      showToast(`Offer ${formatINR(amt)} sent`);
-      loadThreads();
+    if (!amt || amt < 100) {
+      showToast("Enter a valid offer amount of at least ₹100");
+      return;
+    }
+    try {
+      const res = await fetch(`/api/chats/${activeId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          body: activeThread.listing.meetupZone
+            ? `Offer: ${formatINR(amt)} for meetup at ${activeThread.listing.meetupZone}`
+            : `Offer: ${formatINR(amt)} (${activeThread.listing.city})`,
+          kind: "OFFER",
+          offerAmountInr: amt,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setMessages((p) => [...p, data.message]);
+        setShowOffer(false);
+        showToast(`Offer ${formatINR(amt)} sent`);
+        loadThreads();
+      } else {
+        showToast(data.error || "Could not send offer");
+      }
+    } catch {
+      showToast("Network error — offer not sent");
     }
   };
 
   const respondOffer = async (msgId: string, status: "ACCEPTED" | "DECLINED") => {
-    const res = await fetch(`/api/offers/${msgId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok && activeId) {
-      loadMessages(activeId);
-      loadThreads();
-      showToast(`Offer ${status.toLowerCase()}`);
+    try {
+      const res = await fetch(`/api/offers/${msgId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && activeId) {
+        loadMessages(activeId);
+        loadThreads();
+        showToast(`Offer ${status.toLowerCase()}`);
+      } else {
+        showToast(data.error || "Could not update offer");
+      }
+    } catch {
+      showToast("Network error — please retry");
     }
   };
 
@@ -197,17 +219,26 @@ export default function MessagesPage() {
                     {activeThread.listing.meetupZone || activeThread.listing.city}
                   </div>
                 </Link>
-                <button
-                  onClick={() => {
-                    setOfferAmt(
-                      String(Math.round((activeThread.listing.priceInr * 0.94) / 500) * 500)
-                    );
-                    setShowOffer((v) => !v);
-                  }}
-                  className="brand-btn px-4 py-1.5 rounded-md text-xs font-bold"
-                >
-                  Make Offer
-                </button>
+                {activeThread.listing.status === "ACTIVE" &&
+                activeThread.listing.negotiable !== false ? (
+                  <button
+                    onClick={() => {
+                      setOfferAmt(
+                        String(Math.round((activeThread.listing.priceInr * 0.94) / 500) * 500)
+                      );
+                      setShowOffer((v) => !v);
+                    }}
+                    className="brand-btn px-4 py-1.5 rounded-md text-xs font-bold"
+                  >
+                    Make Offer
+                  </button>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-md bg-[#EFF2EB] text-[#53615D] text-[11px] font-medium shrink-0">
+                    {activeThread.listing.status !== "ACTIVE"
+                      ? activeThread.listing.status
+                      : "Firm Price"}
+                  </span>
+                )}
               </div>
 
               {showOffer && (
@@ -230,7 +261,7 @@ export default function MessagesPage() {
               <div className="px-4 py-2 bg-amber-50 border-b border-amber-200/80 text-xs text-amber-900 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
                 <span>
-                  Meet at CCTV-covered public exchange zones and test the device before
+                  Inspect the item or property and verify documents in person before
                   paying. Never scan QR codes or send advance UPI tokens.
                 </span>
               </div>

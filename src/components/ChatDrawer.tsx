@@ -129,14 +129,18 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
           offerAmountInr: amt,
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         setMessages((prev) => [...prev, data.message]);
         setOfferOpen(false);
         setOfferAmount("");
         showToast(`Offer of ${formatINR(amt)} sent`);
         loadThreads();
+      } else {
+        showToast(data.error || "Could not send offer. Please check the amount.");
       }
+    } catch {
+      showToast("Network error — offer not sent");
     } finally {
       setSending(false);
     }
@@ -199,13 +203,13 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
           </div>
         </div>
 
-        {/* Anti-scam warning banner */}
-        <div className="px-4 py-2 bg-amber-50 border-b border-amber-200/80 text-xs text-amber-900 flex items-start gap-2">
+        {/* Single Anti-Scam & Safe Exchange Guidance Banner */}
+        <div className="px-4 py-2 bg-amber-50 border-b border-amber-200/80 text-[12px] text-amber-900 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
           <span>
-            <strong>Anti-scam alert:</strong> Never scan a QR code or pay advance UPI
-            tokens to &quot;receive&quot; or &quot;hold&quot; money. Meet at public
-            Metro/Mall zones only.
+            <strong>Safe exchange:</strong> Inspect the item or property and verify
+            documents in person before paying. Never scan QR codes or send advance UPI
+            tokens.
           </span>
         </div>
 
@@ -305,15 +309,6 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
                 </button>
               </div>
             )}
-
-            {/* Safe Exchange Guidance */}
-            <div className="px-4 py-2 bg-amber-50 border-b border-amber-200/80 text-[12px] text-amber-900 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
-              <span>
-                Meet at CCTV-covered public exchange zones and inspect the device before
-                paying. Never scan QR codes or send advance UPI tokens.
-              </span>
-            </div>
 
             {/* Message Feed */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#FAFAFB]">

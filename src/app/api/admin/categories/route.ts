@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 const patchCategorySchema = z.object({
   id: z.string().min(2).max(60),
   label: z.string().trim().min(2).max(80).optional(),
-  shortLabel: z.string().trim().min(2).max(30).optional(),
+  shortLabel: z.string().trim().min(2).max(40).optional(),
   isEnabled: z.boolean().optional(),
   rolloutStage: z.enum(["off", "admin_only", "beta", "public"]).optional(),
   supportsCatalog: z.boolean().optional(),
@@ -26,13 +26,47 @@ const createCategorySchema = z.object({
     .regex(/^[a-z0-9-]+$/, "Use lowercase letters, numbers, and hyphens only"),
   verticalId: z.string().trim().min(2).max(50),
   label: z.string().trim().min(2).max(80),
-  shortLabel: z.string().trim().min(2).max(30),
+  shortLabel: z.string().trim().min(2).max(40),
   description: z.string().trim().max(240).optional().default(""),
   iconKey: z.string().trim().max(40).optional().default("tag"),
   sortOrder: z.coerce.number().int().min(0).max(999).optional().default(50),
   rolloutStage: z.enum(["off", "admin_only", "beta", "public"]).optional().default("admin_only"),
   supportsCatalog: z.boolean().optional().default(false),
 });
+
+async function checkLabelUniqueness(input: {
+  label?: string;
+  shortLabel?: string;
+  excludeId?: string;
+}): Promise<string | null> {
+  if (input.label) {
+    const dupLabel = await prisma.catalogCategory.findFirst({
+      where: {
+        isActive: true,
+        label: { equals: input.label, mode: "insensitive" },
+        ...(input.excludeId ? { NOT: { id: input.excludeId } } : {}),
+      },
+      select: { id: true, verticalId: true },
+    });
+    if (dupLabel) {
+      return `Category label "${input.label}" is already used by "${dupLabel.id}" (${dupLabel.verticalId}).`;
+    }
+  }
+  if (input.shortLabel) {
+    const dupShort = await prisma.catalogCategory.findFirst({
+      where: {
+        isActive: true,
+        shortLabel: { equals: input.shortLabel, mode: "insensitive" },
+        ...(input.excludeId ? { NOT: { id: input.excludeId } } : {}),
+      },
+      select: { id: true, verticalId: true },
+    });
+    if (dupShort) {
+      return `Short label "${input.shortLabel}" is already used by "${dupShort.id}" (${dupShort.verticalId}). Choose a distinct label so pills stay unambiguous under All Marketplace.`;
+    }
+  }
+  return null;
+}
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
@@ -57,6 +91,11 @@ export async function POST(req: NextRequest) {
   const existing = await prisma.catalogCategory.findUnique({ where: { id: d.id } });
   if (existing) {
     return NextResponse.json({ error: "Category ID already exists" }, { status: 409 });
+  }
+
+  const dupErr = await checkLabelUniqueness({ label: d.label, shortLabel: d.shortLabel });
+  if (dupErr) {
+    return NextResponse.json({ error: dupErr }, { status: 409 });
   }
 
   const created = await prisma.catalogCategory.create({
@@ -111,6 +150,15 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Category not found" }, { status: 404 });
   }
 
+  const dupErr = await checkLabelUniqueness({
+    label: updates.label,
+    shortLabel: updates.shortLabel,
+    excludeId: id,
+  });
+  if (dupErr) {
+    return NextResponse.json({ error: dupErr }, { status: 409 });
+  }
+
   const updated = await prisma.catalogCategory.update({
     where: { id },
     data: updates,
@@ -123,6 +171,8 @@ export async function PATCH(req: NextRequest) {
       entityId: id,
       action: "UPDATE",
       beforeJson: {
+        label: existing.label,
+        shortLabel: existing.shortLabel,
         isEnabled: existing.isEnabled,
         rolloutStage: existing.rolloutStage,
         supportsCatalog: existing.supportsCatalog,

@@ -5,9 +5,7 @@ import { setSessionCookie, authUserSelect } from "@/lib/auth";
 import { registerSchema } from "@/lib/validators";
 import { hashPassword } from "@/lib/password";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
-import { getInitials } from "@/lib/constants";
-
-const CURRENT_TERMS_VERSION = "2027-01";
+import { CURRENT_TERMS_VERSION, getInitials } from "@/lib/constants";
 
 function slugifyHandleBase(name: string, email: string): string {
   const fromName = name

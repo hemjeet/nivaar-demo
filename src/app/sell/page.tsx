@@ -35,6 +35,7 @@ import type {
   VerticalDTO,
 } from "@/lib/types";
 import { useApp } from "@/components/AppProvider";
+import { ReconsentBanner } from "@/components/ReconsentBanner";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { CitySelect } from "@/components/CitySelect";
 import { IconByKey } from "@/components/IconByKey";
@@ -989,7 +990,7 @@ export default function SellPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-heading text-[26px] sm:text-[30px] font-extrabold text-[#172522] tracking-tight">
-            {multiVertical ? "Post a Listing" : "Sell Your Gadget"}
+            Post a Listing
           </h1>
           <p className="text-[14px] text-[#53615D] mt-0.5">
             Individual owners only · No listing fees · Max {maxActiveListings} active{" "}
@@ -1072,6 +1073,7 @@ export default function SellPage() {
         </div>
       ) : (
         <>
+          <ReconsentBanner compact />
           {/* Progress Bar */}
           <div className="space-y-3">
             <div className="flex items-center justify-between text-[13px]">

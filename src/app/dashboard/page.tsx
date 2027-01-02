@@ -14,9 +14,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { formatINR, timeAgo } from "@/lib/constants";
-import { MAX_ACTIVE_LISTINGS_PER_USER } from "@/lib/moderation";
-import type { ListingDTO, ThreadDTO } from "@/lib/types";
+import type { ListingDTO, ThreadDTO, VerticalDTO } from "@/lib/types";
 import { useApp } from "@/components/AppProvider";
+import { ReconsentBanner } from "@/components/ReconsentBanner";
 
 function DashboardContent() {
   const searchParams = useSearchParams();
@@ -29,6 +29,7 @@ function DashboardContent() {
   const [myListings, setMyListings] = useState<ListingDTO[]>([]);
   const [savedListings, setSavedListings] = useState<ListingDTO[]>([]);
   const [threads, setThreads] = useState<ThreadDTO[]>([]);
+  const [verticals, setVerticals] = useState<VerticalDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
 
@@ -37,10 +38,11 @@ function DashboardContent() {
     setLoading(true);
     setLoadError("");
     try {
-      const [mRes, sRes, cRes] = await Promise.all([
+      const [mRes, sRes, cRes, cfgRes] = await Promise.all([
         fetch("/api/listings?mine=true", { cache: "no-store" }),
         fetch("/api/listings?saved=true", { cache: "no-store" }),
         fetch("/api/chats", { cache: "no-store" }),
+        fetch("/api/config/marketplace", { cache: "no-store" }),
       ]);
       if (!mRes.ok || !sRes.ok || !cRes.ok) {
         setLoadError("Could not refresh all dashboard data. Please retry.");
@@ -48,6 +50,10 @@ function DashboardContent() {
       if (mRes.ok) setMyListings((await mRes.json()).listings || []);
       if (sRes.ok) setSavedListings((await sRes.json()).listings || []);
       if (cRes.ok) setThreads((await cRes.json()).threads || []);
+      if (cfgRes.ok) {
+        const cfg = await cfgRes.json();
+        if (Array.isArray(cfg.verticals)) setVerticals(cfg.verticals);
+      }
     } catch {
       setLoadError("Network error while loading your dashboard.");
     } finally {
@@ -95,9 +101,20 @@ function DashboardContent() {
     }
   };
 
-  const activeQuotaUsed = myListings.filter(
+  const activeListings = myListings.filter(
     (l) => l.status !== "SOLD" && l.approvalStatus !== "REJECTED"
-  ).length;
+  );
+  const activeQuotaUsed = activeListings.length;
+  const totalQuotaCap = verticals.reduce(
+    (sum, v) => sum + (v.maxActiveListings || 0),
+    0
+  );
+  const quotaByVertical = verticals.map((v) => ({
+    id: v.id,
+    shortLabel: v.shortLabel || v.label,
+    used: activeListings.filter((l) => (l.verticalId || "electronics") === v.id).length,
+    limit: v.maxActiveListings,
+  }));
 
   if (authLoading) {
     return (
@@ -112,7 +129,7 @@ function DashboardContent() {
       <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
         <h1 className="text-2xl font-bold text-[#141414]">Your Dashboard</h1>
         <p className="text-xs text-[#57585A]">
-          Sign in to manage listings, email verification status, saved gadgets, and offers.
+          Sign in to manage your listings, email verification status, saved items, and offers.
         </p>
         <button
           onClick={() => openAuthModal()}
@@ -177,7 +194,7 @@ function DashboardContent() {
             className="brand-outline px-4 py-2 rounded-md text-xs font-bold flex items-center gap-1"
           >
             <Plus className="w-4 h-4" />
-            Post Gadget
+            Post Listing
           </Link>
           <button
             onClick={logout}
@@ -189,19 +206,33 @@ function DashboardContent() {
         </div>
       </div>
 
-      {/* KPI Strip with End-User Quota */}
-      <div className="grid grid-cols-3 gap-3">
+      <ReconsentBanner />
+
+      {/* KPI Strip with Per-Vertical End-User Quotas */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="rounded-xl border border-[#E5E7EB] p-4 bg-white">
-          <div className="text-xs text-[#73767C]">End-User Quota</div>
+          <div className="text-xs text-[#73767C]">Active Listing Quota</div>
           <div className="text-2xl font-extrabold text-[#141414] tabular-nums mt-0.5">
             {activeQuotaUsed}{" "}
             <span className="text-sm font-medium text-[#73767C]">
-              / {MAX_ACTIVE_LISTINGS_PER_USER} active
+              {totalQuotaCap > 0 ? `/ ${totalQuotaCap} total` : "active"}
             </span>
           </div>
+          {quotaByVertical.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {quotaByVertical.map((q) => (
+                <span
+                  key={q.id}
+                  className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#F5F6F8] text-[#4B5C57] tabular-nums"
+                >
+                  {q.shortLabel}: {q.used}/{q.limit}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <div className="rounded-xl border border-[#E5E7EB] p-4 bg-white">
-          <div className="text-xs text-[#73767C]">Saved Gadgets</div>
+          <div className="text-xs text-[#73767C]">Saved Listings</div>
           <div className="text-2xl font-extrabold text-[#141414] tabular-nums mt-0.5">
             {savedListings.length}
           </div>
@@ -218,7 +249,7 @@ function DashboardContent() {
       <div className="flex items-center gap-2 border-b border-[#F0F1F1] pb-3 overflow-x-auto">
         {[
           { k: "listings", label: `My Listings (${myListings.length})` },
-          { k: "saved", label: `Saved Gadgets (${savedListings.length})` },
+          { k: "saved", label: `Saved Listings (${savedListings.length})` },
           { k: "chats", label: `Active Chats (${threads.length})` },
         ].map((t) => (
           <button
@@ -253,9 +284,9 @@ function DashboardContent() {
         <div className="divide-y divide-[#F0F1F1] border-y border-[#F0F1F1]">
           {myListings.length === 0 ? (
             <div className="py-12 text-center text-xs text-[#73767C] space-y-2">
-              <div>You haven&apos;t posted any gadgets yet.</div>
+              <div>You haven&apos;t posted any listings yet.</div>
               <Link href="/sell" className="inline-block brand-btn px-4 py-2 rounded-md font-bold">
-                Post your first gadget
+                Post your first listing
               </Link>
             </div>
           ) : (
@@ -361,7 +392,7 @@ function DashboardContent() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {savedListings.length === 0 ? (
             <div className="col-span-full py-12 text-center text-xs text-[#73767C]">
-              No saved gadgets yet.
+              No saved listings yet.
             </div>
           ) : (
             savedListings.map((item) => (

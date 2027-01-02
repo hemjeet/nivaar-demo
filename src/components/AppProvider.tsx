@@ -17,6 +17,11 @@ import { CitySelect } from "./CitySelect";
 interface AppUser extends PublicUserDTO {
   phone?: string | null;
   email?: string | null;
+  endUserConfirmedAt?: string | null;
+  age18ConfirmedAt?: string | null;
+  termsAcceptedAt?: string | null;
+  privacyAcceptedAt?: string | null;
+  termsVersion?: string | null;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

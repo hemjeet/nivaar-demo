@@ -54,6 +54,43 @@ export async function GET(req: NextRequest) {
   const mine = searchParams.get("mine") === "true";
   const savedOnly = searchParams.get("saved") === "true";
 
+  // Validate price range fail-fast before any database calls.
+  const minPriceTrim = (minPriceRaw ?? "").trim();
+  const maxPriceTrim = (maxPriceRaw ?? "").trim();
+  let priceFilter: { gte?: number; lte?: number } | null = null;
+  if (minPriceTrim !== "" || maxPriceTrim !== "") {
+    const parseNonNegInt = (s: string) => {
+      if (!/^\d+$/.test(s)) return NaN;
+      const n = Number(s);
+      return Number.isSafeInteger(n) && n >= 0 ? n : NaN;
+    };
+    const minPrice = minPriceTrim !== "" ? parseNonNegInt(minPriceTrim) : null;
+    const maxPrice = maxPriceTrim !== "" ? parseNonNegInt(maxPriceTrim) : null;
+
+    if (minPrice !== null && Number.isNaN(minPrice)) {
+      return NextResponse.json(
+        { error: "Minimum price must be a non-negative whole number." },
+        { status: 400 }
+      );
+    }
+    if (maxPrice !== null && Number.isNaN(maxPrice)) {
+      return NextResponse.json(
+        { error: "Maximum price must be a non-negative whole number." },
+        { status: 400 }
+      );
+    }
+    if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
+      return NextResponse.json(
+        { error: "Minimum price cannot be greater than maximum price." },
+        { status: 400 }
+      );
+    }
+    priceFilter = {};
+    if (minPrice !== null) priceFilter.gte = minPrice;
+    // Zero is treated as a valid upper bound (e.g. maxPrice=0 matches only ₹0 listings)
+    if (maxPrice !== null) priceFilter.lte = maxPrice;
+  }
+
   const user = await getCurrentUser();
   const isAdmin = Boolean(user?.isAdmin);
   const viewerConfig = await getMarketplaceConfigForViewer(isAdmin);
@@ -133,40 +170,8 @@ export async function GET(req: NextRequest) {
     where.createdAt = { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
   }
 
-  const minPriceTrim = (minPriceRaw ?? "").trim();
-  const maxPriceTrim = (maxPriceRaw ?? "").trim();
-  if (minPriceTrim !== "" || maxPriceTrim !== "") {
-    const parseNonNegInt = (s: string) => {
-      if (!/^\d+$/.test(s)) return NaN;
-      const n = Number(s);
-      return Number.isSafeInteger(n) && n >= 0 ? n : NaN;
-    };
-    const minPrice = minPriceTrim !== "" ? parseNonNegInt(minPriceTrim) : null;
-    const maxPrice = maxPriceTrim !== "" ? parseNonNegInt(maxPriceTrim) : null;
-
-    if (minPrice !== null && Number.isNaN(minPrice)) {
-      return NextResponse.json(
-        { error: "Minimum price must be a non-negative whole number." },
-        { status: 400 }
-      );
-    }
-    if (maxPrice !== null && Number.isNaN(maxPrice)) {
-      return NextResponse.json(
-        { error: "Maximum price must be a non-negative whole number." },
-        { status: 400 }
-      );
-    }
-    if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
-      return NextResponse.json(
-        { error: "Minimum price cannot be greater than maximum price." },
-        { status: 400 }
-      );
-    }
-    const priceFilter: { gte?: number; lte?: number } = {};
-    if (minPrice !== null) priceFilter.gte = minPrice;
-    // Zero is treated as a valid upper bound (e.g. maxPrice=0 matches only ₹0 listings)
-    if (maxPrice !== null) priceFilter.lte = maxPrice;
-    if (Object.keys(priceFilter).length > 0) where.priceInr = priceFilter;
+  if (priceFilter && Object.keys(priceFilter).length > 0) {
+    where.priceInr = priceFilter;
   }
 
   if (storageFilter) {

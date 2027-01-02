@@ -129,8 +129,8 @@ export function Navbar() {
 
           <Link
             href="/dashboard?tab=saved"
-            title="Saved gadgets"
-            aria-label="Saved gadgets"
+            title="Saved listings"
+            aria-label="Saved listings"
             className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#EFF2EB] text-[#172522] transition"
           >
             <Heart className="w-[19px] h-[19px]" strokeWidth={1.9} />
@@ -191,7 +191,7 @@ export function Navbar() {
                 : "text-[#172522] hover:bg-[#EFF2EB]"
             }`}
           >
-            Explore Gadgets
+            Explore Marketplace
           </Link>
 
           {user ? (
@@ -217,7 +217,7 @@ export function Navbar() {
                 className="flex items-center gap-2.5 px-3 py-2.5 rounded-[10px] font-medium text-[#172522] hover:bg-[#EFF2EB] transition"
               >
                 <Heart className="w-4 h-4 text-[#53615D]" />
-                <span>Saved Gadgets</span>
+                <span>Saved Listings</span>
               </Link>
               <Link
                 href="/messages"

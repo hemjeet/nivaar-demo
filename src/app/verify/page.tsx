@@ -34,6 +34,7 @@ function VerifyContent() {
   const [expiresMinutes, setExpiresMinutes] = useState(10);
   const [error, setError] = useState("");
   const [tiers, setTiers] = useState<VerificationTierConfig[]>([]);
+  const [limitSummary, setLimitSummary] = useState<string>("");
 
   useEffect(() => {
     if (user?.email && !email) {
@@ -47,6 +48,21 @@ function VerifyContent() {
       .then((d) => {
         if (d.emailProvider) setDeliveryMode(d.emailProvider);
         if (Array.isArray(d.tiers)) setTiers(d.tiers);
+      })
+      .catch(() => {});
+
+    fetch("/api/config/marketplace", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.verticals) && d.verticals.length > 0) {
+          const text = d.verticals
+            .map(
+              (v: { shortLabel?: string; label?: string; maxActiveListings?: number }) =>
+                `${v.shortLabel || v.label}: ${v.maxActiveListings}`
+            )
+            .join(" · ");
+          setLimitSummary(text);
+        }
       })
       .catch(() => {});
   }, []);
@@ -172,9 +188,9 @@ function VerifyContent() {
         </div>
         <p className="leading-relaxed">
           <strong>Email Verified</strong> confirms control of an email inbox only
-          — it does <strong>not</strong> confirm government identity. Always inspect
-          gadgets, serial numbers, and invoices in person at a safe public exchange
-          zone before paying.
+          — it does <strong>not</strong> confirm government identity, vehicle
+          ownership, title deeds, or RERA registration. Always inspect items,
+          vehicles, properties, and supporting documents in person before paying.
         </p>
       </div>
 
@@ -208,14 +224,15 @@ function VerifyContent() {
           </div>
           <p className="text-[13px] text-[#4B5C57] max-w-xs mx-auto">
             <strong>{user.email || "Your email"}</strong> is confirmed. Posting
-            (up to 3 active gadgets) and buyer/seller messaging are unlocked.
+            {limitSummary ? ` (${limitSummary})` : " (within per-vertical limits)"} and
+            buyer/seller messaging are unlocked.
           </p>
           <div className="flex justify-center gap-2 pt-2">
             <Link
               href="/sell"
               className="brand-btn px-5 py-2 rounded-[10px] text-[13px]"
             >
-              Sell Your Gadget
+              Post a Listing
             </Link>
             <Link
               href="/dashboard"
@@ -387,7 +404,8 @@ function VerifyContent() {
         </div>
         <p className="text-[11px] text-[#667570] leading-relaxed">
           All accounts remain protected by our 18+ age declaration, individual
-          end-user declaration, 3 active listing cap, anti-spam rate limits, and
+          end-user declaration, per-vertical active listing limits
+          {limitSummary ? ` (${limitSummary})` : ""}, anti-spam rate limits, and
           community moderation.
         </p>
       </div>

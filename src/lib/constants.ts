@@ -307,11 +307,13 @@ export function matchCategoryIdsForQuery(query: string): string[] {
   return matches;
 }
 
+export const CURRENT_TERMS_VERSION = "2027-01-mv";
+
 export const QUICK_CHAT_MESSAGES = [
-  "Is the original bill available?",
-  "Can we meet at the nearest Metro station?",
-  "Is the battery health screenshot available?",
-  "Is this still available for inspection today?",
+  "Is this still available?",
+  "Can we schedule an in-person inspection?",
+  "Are all relevant papers / invoice details available?",
+  "What is your best price for a quick, direct deal?",
 ];
 
 export const SCAM_REGEX =

@@ -190,15 +190,11 @@ export function MarketplaceFeed({
     (f) => f.fieldType === "number" && (f.filterType === "min" || f.filterType === "max")
   );
 
-  const showElectronicsControls =
-    vertical === "all" || vertical === "electronics";
+  const showElectronicsControls = vertical === "electronics";
   const showInvoiceCheckbox =
-    vertical === "all" || vertical === "electronics" || vertical === "furniture-home";
-  const showWarrantyCheckbox =
-    vertical === "all" || vertical === "electronics";
-  const showQuickChips =
-    vertical === "electronics" ||
-    (vertical === "all" && config.verticals.some((v) => v.id === "electronics"));
+    vertical === "electronics" || vertical === "furniture-home";
+  const showWarrantyCheckbox = vertical === "electronics";
+  const showQuickChips = vertical === "electronics";
 
   const multiVerticalVisible = config.verticals.length > 1;
   const searchPlaceholder =
@@ -209,20 +205,32 @@ export function MarketplaceFeed({
   const priceStep =
     vertical === "properties" ? 50000 : vertical === "vehicles" ? 10000 : 1000;
 
-  const priceValidationError = (() => {
-    const min = minPrice.trim() !== "" ? Number(minPrice) : null;
-    const max = maxPrice.trim() !== "" ? Number(maxPrice) : null;
-    if (min !== null && (Number.isNaN(min) || min < 0)) {
-      return "Minimum price cannot be negative.";
-    }
-    if (max !== null && (Number.isNaN(max) || max < 0)) {
-      return "Maximum price cannot be negative.";
-    }
-    if (min !== null && max !== null && min > max) {
-      return "Minimum price cannot be greater than maximum price.";
-    }
-    return "";
-  })();
+  const parseNonNegWhole = (raw: string): number | null => {
+    const trimmed = raw.trim();
+    if (trimmed === "") return null;
+    if (!/^\d+$/.test(trimmed)) return NaN;
+    const num = Number(trimmed);
+    return Number.isSafeInteger(num) && num >= 0 ? num : NaN;
+  };
+
+  const minPriceParsed = parseNonNegWhole(minPrice);
+  const maxPriceParsed = parseNonNegWhole(maxPrice);
+  const minPriceInvalid = minPriceParsed !== null && Number.isNaN(minPriceParsed);
+  const maxPriceInvalid = maxPriceParsed !== null && Number.isNaN(maxPriceParsed);
+  const priceRangeInvalid =
+    !minPriceInvalid &&
+    !maxPriceInvalid &&
+    minPriceParsed !== null &&
+    maxPriceParsed !== null &&
+    minPriceParsed > maxPriceParsed;
+
+  const priceValidationError = minPriceInvalid
+    ? "Minimum price must be a non-negative whole number."
+    : maxPriceInvalid
+      ? "Maximum price must be a non-negative whole number."
+      : priceRangeInvalid
+        ? "Minimum price cannot be greater than maximum price."
+        : "";
 
   const buildParams = useCallback(() => {
     const sp = new URLSearchParams();
@@ -235,8 +243,13 @@ export function MarketplaceFeed({
     if (warrantyOnly) sp.set("warranty", "true");
     if (emailVerifiedOnly) sp.set("emailVerified", "true");
     if (freshOnly) sp.set("fresh", "true");
-    if (minPrice.trim() && Number(minPrice) >= 0) sp.set("minPrice", minPrice.trim());
-    if (maxPrice.trim() && Number(maxPrice) > 0) sp.set("maxPrice", maxPrice.trim());
+    if (minPrice.trim() !== "" && /^\d+$/.test(minPrice.trim())) {
+      sp.set("minPrice", minPrice.trim());
+    }
+    // Zero is a valid upper bound; blank is treated as unset
+    if (maxPrice.trim() !== "" && /^\d+$/.test(maxPrice.trim())) {
+      sp.set("maxPrice", maxPrice.trim());
+    }
     if (storageFilter) sp.set("storage", storageFilter);
     if (ramFilter) sp.set("ram", ramFilter);
     if (minBattery) sp.set("minBattery", minBattery);
@@ -405,6 +418,20 @@ export function MarketplaceFeed({
     setBillOnly(false);
     setWarrantyOnly(false);
     clearDynamicSpecs();
+    // Immediately remove incompatible parameters from the URL bar
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams();
+      if (city !== "All India" && city !== "All NCR") sp.set("city", city);
+      if (nextVert !== "all") sp.set("vertical", nextVert);
+      if (q.trim()) sp.set("q", q.trim());
+      if (emailVerifiedOnly) sp.set("emailVerified", "true");
+      if (freshOnly) sp.set("fresh", "true");
+      if (minPrice.trim() !== "" && /^\d+$/.test(minPrice.trim())) sp.set("minPrice", minPrice.trim());
+      if (maxPrice.trim() !== "" && /^\d+$/.test(maxPrice.trim())) sp.set("maxPrice", maxPrice.trim());
+      if (sort !== "newest") sp.set("sort", sort);
+      const qs = sp.toString();
+      window.history.replaceState(null, "", qs ? `/?${qs}` : "/");
+    }
   };
 
   const handleCategorySelect = (nextCat: string) => {
@@ -488,11 +515,11 @@ export function MarketplaceFeed({
     setSort("newest");
   };
 
-  const hasFilters =
+  // Separate active search/filters from simple vertical/category browsing
+  // so empty category inventory is never mislabeled as "no matching filters".
+  const hasSearchOrFilters =
     q.trim().length > 0 ||
     (city !== "All India" && city !== "All NCR") ||
-    vertical !== "all" ||
-    category !== "all" ||
     Boolean(transactionType) ||
     billOnly ||
     warrantyOnly ||
@@ -507,6 +534,8 @@ export function MarketplaceFeed({
     Boolean(specVal2) ||
     Boolean(specMaxVal) ||
     Boolean(specMinVal);
+
+  const hasFilters = hasSearchOrFilters || vertical !== "all" || category !== "all";
 
   const activeFilterCount = [
     billOnly,
@@ -606,51 +635,70 @@ export function MarketplaceFeed({
         </div>
 
         {/* Min / Max Price Inputs + Sort */}
-        <div className="flex flex-wrap items-center gap-2 text-[13px]">
-          <div className="flex items-center gap-1.5">
-            <input
-              type="number"
-              min={0}
-              step={priceStep}
-              inputMode="numeric"
-              value={minPrice}
+        <div className="flex flex-col sm:items-end gap-1 text-[13px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={minPrice}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMinPrice(val);
+                  if (val.trim() === "" || /^\d+$/.test(val.trim())) {
+                    setLoading(true);
+                  }
+                }}
+                placeholder="Min ₹"
+                aria-label="Minimum price in rupees"
+                aria-invalid={minPriceInvalid || priceRangeInvalid}
+                className={`w-[100px] px-2.5 py-1.5 rounded-[10px] border bg-white text-[#172522] tabular-nums focus:outline-none ${
+                  minPriceInvalid || priceRangeInvalid
+                    ? "border-rose-500 focus:border-rose-600"
+                    : "border-[#CFD6CC] focus:border-[#124B43]"
+                }`}
+              />
+              <span className="text-[#667570]">–</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={maxPrice}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMaxPrice(val);
+                  if (val.trim() === "" || /^\d+$/.test(val.trim())) {
+                    setLoading(true);
+                  }
+                }}
+                placeholder="Max ₹"
+                aria-label="Maximum price in rupees"
+                aria-invalid={maxPriceInvalid || priceRangeInvalid}
+                className={`w-[104px] px-2.5 py-1.5 rounded-[10px] border bg-white text-[#172522] tabular-nums focus:outline-none ${
+                  maxPriceInvalid || priceRangeInvalid
+                    ? "border-rose-500 focus:border-rose-600"
+                    : "border-[#CFD6CC] focus:border-[#124B43]"
+                }`}
+              />
+            </div>
+            <select
+              value={sort}
               onChange={(e) => {
                 setLoading(true);
-                setMinPrice(e.target.value);
+                setSort(e.target.value);
               }}
-              placeholder="Min ₹"
-              aria-label="Minimum price in rupees"
-              className="w-[100px] px-2.5 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] tabular-nums focus:outline-none focus:border-[#124B43]"
-            />
-            <span className="text-[#667570]">–</span>
-            <input
-              type="number"
-              min={0}
-              step={priceStep}
-              inputMode="numeric"
-              value={maxPrice}
-              onChange={(e) => {
-                setLoading(true);
-                setMaxPrice(e.target.value);
-              }}
-              placeholder="Max ₹"
-              aria-label="Maximum price in rupees"
-              className="w-[104px] px-2.5 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] tabular-nums focus:outline-none focus:border-[#124B43]"
-            />
+              aria-label="Sort listings"
+              className="px-3 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] font-medium focus:outline-none focus:border-[#124B43]"
+            >
+              <option value="newest">Newest first</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+            </select>
           </div>
-          <select
-            value={sort}
-            onChange={(e) => {
-              setLoading(true);
-              setSort(e.target.value);
-            }}
-            aria-label="Sort listings"
-            className="px-3 py-1.5 rounded-[10px] border border-[#CFD6CC] bg-white text-[#172522] font-medium focus:outline-none focus:border-[#124B43]"
-          >
-            <option value="newest">Newest first</option>
-            <option value="price-asc">Price: Low to High</option>
-            <option value="price-desc">Price: High to Low</option>
-          </select>
+          {priceValidationError && (
+            <p role="alert" className="text-[11px] font-medium text-rose-600">
+              {priceValidationError}
+            </p>
+          )}
         </div>
       </div>
 
@@ -923,8 +971,8 @@ export function MarketplaceFeed({
           </h1>
           <p className="text-[14px] text-[#4B5C57]">
             {multiVerticalVisible
-              ? "Verified individual owners across India — electronics, furniture, vehicles & properties. Zero dealers, zero ads."
-              : "Pre-owned electronics from verified owners across India. Zero dealers, zero ads."}
+              ? "Email-verified individual owners across India — electronics, furniture, vehicles & properties. Zero dealers, zero promoted ads."
+              : "Direct from email-verified individual owners across India. Zero dealers, zero promoted ads."}
           </p>
         </div>
 
@@ -934,13 +982,13 @@ export function MarketplaceFeed({
             onClick={() => feedRef.current?.scrollIntoView({ behavior: "smooth" })}
             className="brand-btn px-4 py-2 rounded-[10px] text-[13px] sm:text-[14px]"
           >
-            {multiVerticalVisible ? "Explore Listings" : "Explore Gadgets"}
+            Explore Listings
           </button>
           <Link
             href="/sell"
             className="brand-outline px-4 py-2 rounded-[10px] text-[13px] sm:text-[14px]"
           >
-            {multiVerticalVisible ? "Post a Listing" : "Sell Your Gadget"}
+            Post a Listing
           </Link>
         </div>
       </section>
@@ -1097,7 +1145,7 @@ export function MarketplaceFeed({
             >
               <LayoutGrid className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
               <span>
-                {activeVerticalObj ? `All ${activeVerticalObj.shortLabel}` : "All Tech"}
+                {activeVerticalObj ? `All ${activeVerticalObj.shortLabel}` : "All Categories"}
               </span>
             </button>
             {visibleCategories.map((cat) => {
@@ -1157,9 +1205,6 @@ export function MarketplaceFeed({
                       setSpecKey("");
                       setSpecVal("");
                     } else {
-                      if (vertical !== "all" && vertical !== "electronics") {
-                        setVertical("electronics");
-                      }
                       setCategory(sub.category);
                       setSpecKey(sub.specKey);
                       setSpecVal(sub.specVal);
@@ -1246,31 +1291,52 @@ export function MarketplaceFeed({
           </div>
         )}
 
-        {/* Error state with Retry */}
+        {/* Error state with Retry (suppresses simultaneous empty state) */}
         {fetchError && (
-          <div className="card-surface border-rose-200 bg-rose-50 p-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-rose-800">
+          <div
+            role="alert"
+            className="card-surface border-rose-200 bg-rose-50 p-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-rose-800"
+          >
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{fetchError}</span>
             </div>
-            <button
-              type="button"
-              onClick={fetchListings}
-              className="px-3.5 py-1.5 rounded-lg bg-white border border-rose-300 font-semibold text-rose-800 hover:bg-rose-100"
-            >
-              Retry
-            </button>
+            <div className="flex items-center gap-2">
+              {priceValidationError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMinPrice("");
+                    setMaxPrice("");
+                    setFetchError("");
+                    setLoading(true);
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-white border border-rose-300 font-semibold text-rose-800 hover:bg-rose-100"
+                >
+                  Clear price range
+                </button>
+              )}
+              {!priceValidationError && (
+                <button
+                  type="button"
+                  onClick={fetchListings}
+                  className="px-3.5 py-1.5 rounded-lg bg-white border border-rose-300 font-semibold text-rose-800 hover:bg-rose-100"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
           </div>
         )}
 
-        {/* Skeletons / Cards / Empty State */}
+        {/* Skeletons / Cards / Differentiated Empty vs Filtered Zero-Results State */}
         {loading ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
             {Array.from({ length: 8 }).map((_, i) => (
               <ListingSkeleton key={i} />
             ))}
           </div>
-        ) : listings.length > 0 ? (
+        ) : fetchError ? null : listings.length > 0 ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
             {listings.map((item) => (
               <ListingCard
@@ -1280,21 +1346,17 @@ export function MarketplaceFeed({
               />
             ))}
           </div>
-        ) : (
+        ) : hasSearchOrFilters ? (
           <div className="card-surface py-14 px-4 text-center space-y-3">
             <div className="font-heading text-[18px] font-bold text-[#172522]">
-              {city !== "All India" && city !== "All NCR" && listings.length === 0
-                ? `No listings in ${city} yet`
-                : hasFilters
-                  ? "No listings match your current filters"
-                  : "Be the first to list in India"}
+              {city !== "All India" && city !== "All NCR"
+                ? `No matching listings in ${city}`
+                : "No listings match your current filters"}
             </div>
             <p className="text-[14px] text-[#53615D] max-w-md mx-auto">
               {city !== "All India" && city !== "All NCR"
-                ? `We don't have active listings matching your search in ${city} right now. Browse listings across India or post the first listing in ${city}!`
-                : hasFilters
-                  ? "Try broadening your search term, adjusting the price range, or resetting filters."
-                  : "Nivaar is ready for genuine listings from individual owners."}
+                ? `Try viewing listings across India, broadening your search term, or adjusting filters.`
+                : "Try broadening your search term, adjusting the price range, or clearing active filters."}
             </p>
             <div className="flex flex-wrap justify-center gap-2.5 pt-1">
               {city !== "All India" && city !== "All NCR" && (
@@ -1306,24 +1368,48 @@ export function MarketplaceFeed({
                   View All India listings
                 </button>
               )}
-              {hasFilters && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="brand-outline px-5 py-2.5 rounded-[10px] text-[14px]"
-                >
-                  Reset filters
-                </button>
-              )}
-              <Link
-                href="/sell"
+              <button
+                type="button"
+                onClick={resetFilters}
                 className={
                   city !== "All India" && city !== "All NCR"
                     ? "brand-outline px-5 py-2.5 rounded-[10px] text-[14px]"
                     : "brand-btn px-5 py-2.5 rounded-[10px] text-[14px]"
                 }
               >
-                {multiVerticalVisible ? "Post a Listing" : "Sell Your Gadget"}
+                Reset filters
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="card-surface py-14 px-4 text-center space-y-3">
+            <div className="font-heading text-[18px] font-bold text-[#172522]">
+              {activeCategoryObj
+                ? `No listings in ${activeCategoryObj.label} yet`
+                : activeVerticalObj
+                  ? `No listings in ${activeVerticalObj.label} yet`
+                  : "Be the first to list on Nivaar"}
+            </div>
+            <p className="text-[14px] text-[#53615D] max-w-md mx-auto">
+              {activeCategoryObj || activeVerticalObj
+                ? "This category is live and waiting for genuine direct-owner listings. Post the first one or browse all categories."
+                : "Nivaar Marketplace is open for genuine listings from email-verified individual owners."}
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+              {(activeCategoryObj || activeVerticalObj) && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="brand-outline px-5 py-2.5 rounded-[10px] text-[14px]"
+                >
+                  Browse All Categories
+                </button>
+              )}
+              <Link
+                href="/sell"
+                className="brand-btn px-5 py-2.5 rounded-[10px] text-[14px]"
+              >
+                Post a Listing
               </Link>
             </div>
           </div>

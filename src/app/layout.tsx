@@ -21,10 +21,36 @@ const inter = Inter({
   display: "swap",
 });
 
+const APP_BASE_URL = (
+  process.env.NEXT_PUBLIC_APP_URL || "https://www.nivaarmarketplace.in"
+).replace(/\/+$/, "");
+const IS_DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
 export const metadata: Metadata = {
-  title: "Nivaar Marketplace — Verified Pre-Owned Electronics in India",
+  metadataBase: new URL(APP_BASE_URL),
+  title: {
+    default: "Nivaar Marketplace — Direct-Owner Marketplace in India",
+    template: "%s | Nivaar Marketplace",
+  },
   description:
-    "Hyperlocal, trust-first C2C marketplace exclusively for pre-owned electronics across India.",
+    "Hyperlocal, direct-owner C2C marketplace across India for electronics, furniture, vehicles, and properties. Email-verified owners, zero dealers, zero promoted ads.",
+  openGraph: {
+    type: "website",
+    siteName: "Nivaar Marketplace",
+    title: "Nivaar Marketplace — Direct-Owner Marketplace in India",
+    description:
+      "Buy and sell electronics, furniture, vehicles, and properties directly with email-verified individual owners across India.",
+    url: APP_BASE_URL,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Nivaar Marketplace — Direct-Owner Marketplace in India",
+    description:
+      "Direct-owner marketplace across India for electronics, furniture, vehicles, and properties.",
+  },
+  robots: IS_DEMO_MODE
+    ? { index: false, follow: false }
+    : { index: true, follow: true },
 };
 
 export default function RootLayout({
@@ -55,7 +81,7 @@ export default function RootLayout({
           <footer className="border-t border-[#E3E7DF] bg-white py-8 mt-14">
             <div className="max-w-[1240px] mx-auto px-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 text-[13px] text-[#53615D]">
               <div className="space-y-1.5">
-                <div className="flex items-center gap-2.5 text-[#172522]">
+                <div className="flex flex-wrap items-center gap-2.5 text-[#172522]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/brand/nivaar-logo.png"
@@ -65,10 +91,13 @@ export default function RootLayout({
                     className="h-7 w-auto object-contain"
                   />
                   <span className="text-[#53615D] font-normal">
-                    — Pre-owned electronics across India
+                    — Direct-owner marketplace across India
                   </span>
                 </div>
                 <div>
+                  Electronics · Furniture &amp; Home · Vehicles · Properties
+                </div>
+                <div className="text-[12px] text-[#667570]">
                   Delhi NCR · Mumbai · Bengaluru · Hyderabad · Pune · Chennai · Kolkata &amp; more
                 </div>
               </div>
@@ -81,7 +110,7 @@ export default function RootLayout({
                   Explore
                 </a>
                 <a href="/sell" className="hover:text-[#124B43]">
-                  Sell a Gadget
+                  Post a Listing
                 </a>
                 <a href="/verify" className="hover:text-[#124B43]">
                   Trust &amp; Verify
@@ -101,7 +130,7 @@ export default function RootLayout({
               <div className="flex flex-col md:items-end gap-1 text-[12px]">
                 <span>Never pay advance UPI tokens or scan QR codes to receive money.</span>
                 <span className="font-semibold text-[#124B43]">
-                  Meet at CCTV-covered Metro &amp; Mall exchange zones.
+                  Inspect in person and verify documents before paying.
                 </span>
               </div>
             </div>
