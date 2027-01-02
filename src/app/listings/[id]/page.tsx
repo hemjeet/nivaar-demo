@@ -42,15 +42,22 @@ export async function generateMetadata({
         city: true,
         locality: true,
         photosJson: true,
+        status: true,
         approvalStatus: true,
         verticalId: true,
         category: true,
+        seller: { select: { emailVerified: true } },
       },
     }),
     loadFullMarketplaceConfig(),
   ]);
 
-  if (!row || row.approvalStatus !== "APPROVED") {
+  if (
+    !row ||
+    row.approvalStatus !== "APPROVED" ||
+    row.status !== "ACTIVE" ||
+    !row.seller.emailVerified
+  ) {
     return {
       title: "Listing",
       robots: { index: false, follow: false },
@@ -90,6 +97,9 @@ export async function generateMetadata({
   return {
     title,
     description: cleanDesc,
+    alternates: {
+      canonical: `/listings/${encodeURIComponent(row.id)}`,
+    },
     openGraph: {
       type: "article",
       title,

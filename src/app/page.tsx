@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
@@ -10,6 +11,10 @@ import {
 import { MarketplaceFeed } from "@/components/MarketplaceFeed";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 export default async function HomePage() {
   const session = await getSession();

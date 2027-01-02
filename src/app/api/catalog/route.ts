@@ -140,7 +140,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ error: "Invalid catalog scope" }, { status: 400 });
   } catch (err) {
-    console.error("Catalog fetch error:", err);
+    console.error("Catalog fetch error:", err instanceof Error ? err.name : "unknown");
     return NextResponse.json(
       { error: "Could not load product catalog right now." },
       { status: 500 }

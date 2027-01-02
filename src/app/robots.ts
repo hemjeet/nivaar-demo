@@ -21,6 +21,7 @@ export default function robots(): MetadataRoute.Robots {
       allow: ["/", "/listings/", "/terms", "/privacy", "/verify"],
       disallow: ["/admin", "/dashboard", "/messages", "/sell", "/api/"],
     },
+    sitemap: `${baseUrl}/sitemap.xml`,
     host: baseUrl,
   };
 }

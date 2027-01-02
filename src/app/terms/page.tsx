@@ -5,10 +5,16 @@ import { loadFullMarketplaceConfig, TRANSACTION_LABELS } from "@/lib/marketplace
 
 export const dynamic = "force-dynamic";
 
+const IS_DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
 export const metadata: Metadata = {
-  title: "Terms of Service — Nivaar Marketplace",
+  title: "Terms of Service",
   description:
     "Terms, per-vertical listing limits, eligibility rules, and verification disclosures for Nivaar Marketplace.",
+  alternates: { canonical: "/terms" },
+  robots: IS_DEMO_MODE
+    ? { index: false, follow: false }
+    : { index: true, follow: true },
 };
 
 const FALLBACK_VERTICALS = [

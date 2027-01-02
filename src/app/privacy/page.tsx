@@ -2,10 +2,16 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { CURRENT_TERMS_VERSION } from "@/lib/constants";
 
+const IS_DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
 export const metadata: Metadata = {
-  title: "Privacy Policy — Nivaar Marketplace",
+  title: "Privacy Policy",
   description:
     "How Nivaar Marketplace minimizes personal data, protects private contact details, and handles vehicle and property identifiers.",
+  alternates: { canonical: "/privacy" },
+  robots: IS_DEMO_MODE
+    ? { index: false, follow: false }
+    : { index: true, follow: true },
 };
 
 export default function PrivacyPage() {

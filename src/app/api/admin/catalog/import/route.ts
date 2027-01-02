@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
     const summary = await bulkImportCatalog(prisma, parsed.data);
     return NextResponse.json({ ok: true, summary }, { status: 201 });
   } catch (err) {
-    console.error("Bulk catalog import error:", err);
+    console.error("Bulk catalog import error:", err instanceof Error ? err.name : "unknown");
     return NextResponse.json(
       { error: "Bulk import failed — check categoryId and deviceType references." },
       { status: 500 }

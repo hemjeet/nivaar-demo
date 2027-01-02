@@ -63,6 +63,12 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${manrope.variable} ${inter.variable}`}>
       <body className="min-h-screen flex flex-col bg-[#F7F8F4] text-[#172522]">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-[#124B43] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
         <AppProvider>
           <div className="sticky top-0 z-30">
             {isDemoMode && (
@@ -77,7 +83,7 @@ export default function RootLayout({
             )}
             <Navbar />
           </div>
-          <main className="flex-1 w-full">{children}</main>
+          <main id="main-content" className="flex-1 w-full">{children}</main>
           <footer className="border-t border-[#E3E7DF] bg-white py-8 mt-14">
             <div className="max-w-[1240px] mx-auto px-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 text-[13px] text-[#53615D]">
               <div className="space-y-1.5">

@@ -14,7 +14,7 @@ export async function GET() {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
-    console.error("Marketplace config fetch error:", err);
+    console.error("Marketplace config fetch error:", err instanceof Error ? err.name : "unknown");
     return NextResponse.json(
       { error: "Could not load marketplace configuration." },
       { status: 500 }
