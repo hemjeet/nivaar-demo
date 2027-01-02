@@ -18,6 +18,7 @@ import {
   QUICK_POPULAR_CITIES,
   filterIndiaCities,
   getCitiesByState,
+  getCityCountForState,
   getStateForCity,
 } from "@/lib/indiaCities";
 import { normalizeDetectedCity } from "@/lib/constants";
@@ -101,15 +102,18 @@ export function CitySelect({
   const trimmedQuery = query.trim();
   const isSearching = trimmedQuery.length > 0;
 
+  // Search either globally (when no state is selected) or strictly inside selectedState
   const searchMatches = useMemo(
-    () => (isSearching ? filterIndiaCities(trimmedQuery, 80) : []),
-    [isSearching, trimmedQuery]
+    () => (isSearching && !selectedState ? filterIndiaCities(trimmedQuery, 80) : []),
+    [isSearching, selectedState, trimmedQuery]
   );
 
   const stateCities = useMemo(
-    () => (selectedState ? getCitiesByState(selectedState) : []),
-    [selectedState]
+    () => (selectedState ? getCitiesByState(selectedState, trimmedQuery, 120) : []),
+    [selectedState, trimmedQuery]
   );
+
+  const totalInState = selectedState ? getCityCountForState(selectedState) : 0;
 
   const activeCityState = useMemo(
     () => (value && value !== "All India" ? getStateForCity(value) : ""),
@@ -243,11 +247,12 @@ export function CitySelect({
               ref={searchRef}
               type="text"
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (e.target.value.trim()) setSelectedState(null);
-              }}
-              placeholder={`Search ${totalCount}+ cities or states...`}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                selectedState
+                  ? `Search ${totalInState} cities in ${selectedState}...`
+                  : `Search ${totalCount.toLocaleString("en-IN")} cities or states...`
+              }
               className="flex-1 bg-transparent text-[13px] text-[#172522] placeholder-[#667570] focus:outline-none min-w-0"
             />
             {query && (
@@ -284,9 +289,67 @@ export function CitySelect({
             </div>
           )}
 
-          {/* Body: Search Results | Cities in Selected State | States & Popular Cities */}
+          {/* Body: Cities in Selected State | Global Search Results | States & Popular Cities */}
           <div className="max-h-72 overflow-y-auto py-1.5">
-            {isSearching ? (
+            {selectedState ? (
+              /* State Drill-Down: All cities inside the chosen State / UT */
+              <div>
+                <div className="sticky top-0 z-10 bg-white px-2 pb-1.5 border-b border-[#EFF2EB] flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedState(null);
+                      setQuery("");
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] font-semibold text-[#124B43] hover:bg-[#E9F1EE] transition"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    All States
+                  </button>
+                  <span className="text-[12px] font-bold text-[#172522] truncate pr-1">
+                    {selectedState}
+                  </span>
+                </div>
+                <div className="pt-1">
+                  {stateCities.length === 0 ? (
+                    <div className="px-3 py-4 text-[12px] text-[#667570] text-center">
+                      No city in {selectedState} matches &ldquo;{trimmedQuery}&rdquo;
+                    </div>
+                  ) : (
+                    <>
+                      {stateCities.map((entry) => {
+                        const active = value.toLowerCase() === entry.name.toLowerCase();
+                        return (
+                          <button
+                            key={entry.name}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => pickCity(entry.name)}
+                            className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center justify-between gap-2 transition ${
+                              active
+                                ? "bg-[#E9F1EE] text-[#124B43] font-semibold"
+                                : "text-[#172522] hover:bg-[#F7F8F4]"
+                            }`}
+                          >
+                            <span className="truncate">{entry.name}</span>
+                            {active && (
+                              <Check className="w-4 h-4 shrink-0 text-[#124B43]" />
+                            )}
+                          </button>
+                        );
+                      })}
+                      {!isSearching && totalInState > stateCities.length && (
+                        <div className="px-3 py-2 text-[11px] text-[#667570] text-center border-t border-[#EFF2EB]">
+                          Showing first {stateCities.length} of {totalInState} cities —
+                          type above to filter.
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : isSearching ? (
               searchMatches.length === 0 ? (
                 <div className="px-3 py-4 text-[12px] text-[#667570] text-center space-y-1">
                   <div>No city matches &ldquo;{trimmedQuery}&rdquo;</div>
@@ -323,45 +386,6 @@ export function CitySelect({
                   );
                 })
               )
-            ) : selectedState ? (
-              /* State Drill-Down: All cities inside the chosen State / UT */
-              <div>
-                <div className="sticky top-0 z-10 bg-white px-2 pb-1.5 border-b border-[#EFF2EB] flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedState(null)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] font-semibold text-[#124B43] hover:bg-[#E9F1EE] transition"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    All States
-                  </button>
-                  <span className="text-[12px] font-bold text-[#172522] truncate pr-1">
-                    {selectedState}
-                  </span>
-                </div>
-                <div className="pt-1">
-                  {stateCities.map((entry) => {
-                    const active = value.toLowerCase() === entry.name.toLowerCase();
-                    return (
-                      <button
-                        key={entry.name}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        onClick={() => pickCity(entry.name)}
-                        className={`w-full px-3.5 py-2 text-left text-[13px] flex items-center justify-between gap-2 transition ${
-                          active
-                            ? "bg-[#E9F1EE] text-[#124B43] font-semibold"
-                            : "text-[#172522] hover:bg-[#F7F8F4]"
-                        }`}
-                      >
-                        <span className="truncate">{entry.name}</span>
-                        {active && <Check className="w-4 h-4 shrink-0 text-[#124B43]" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             ) : (
               /* Default View: All India + Popular pills + Browse by State (36 States & UTs) */
               <div className="space-y-2">
