@@ -42,6 +42,7 @@ export async function GET(req: NextRequest) {
       const res = await fetch(url, {
         headers: { "User-Agent": "NivaarMarketplace/1.0" },
         cache: "no-store",
+        signal: AbortSignal.timeout(4000),
       });
       if (!res.ok) {
         return NextResponse.json(

@@ -134,12 +134,23 @@ export function CitySelect({
     setInternalDetecting(true);
     setDetectError("");
     try {
+      // 1) Try instant Vercel edge IP geo lookup first (~100ms, zero prompt)
+      const ipRes = await fetch("/api/location/detect", { cache: "no-store" });
+      if (ipRes.ok) {
+        const data = await ipRes.json();
+        if (data.city) {
+          pickCity(normalizeDetectedCity(data.city));
+          return;
+        }
+      }
+
+      // 2) Fallback: coarse Wi-Fi/cell geolocation (fast indoor lock, 3.5s cap)
       if (typeof navigator !== "undefined" && navigator.geolocation) {
         const coords = await new Promise<GeolocationCoordinates | null>((resolve) => {
           navigator.geolocation.getCurrentPosition(
             (pos) => resolve(pos.coords),
             () => resolve(null),
-            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+            { enableHighAccuracy: false, timeout: 3500, maximumAge: 300000 }
           );
         });
         if (coords) {
@@ -157,14 +168,6 @@ export function CitySelect({
         }
       }
 
-      const ipRes = await fetch("/api/location/detect", { cache: "no-store" });
-      if (ipRes.ok) {
-        const data = await ipRes.json();
-        if (data.city) {
-          pickCity(normalizeDetectedCity(data.city));
-          return;
-        }
-      }
       setDetectError("Couldn't detect location — browse by state below.");
     } catch {
       setDetectError("Location check failed — browse by state below.");

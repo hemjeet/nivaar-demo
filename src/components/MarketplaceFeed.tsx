@@ -604,12 +604,23 @@ export function MarketplaceFeed({
     };
 
     try {
+      // 1) Try instant Vercel edge IP geo lookup first (~100ms, no GPS wait)
+      const ipRes = await fetch("/api/location/detect", { cache: "no-store" });
+      if (ipRes.ok) {
+        const data = await ipRes.json();
+        if (data.city) {
+          applyDetected(data.city, "");
+          return;
+        }
+      }
+
+      // 2) Fallback: coarse Wi-Fi/cell geolocation (fast indoor lock, 3.5s cap)
       if (typeof navigator !== "undefined" && navigator.geolocation) {
         const coords = await new Promise<GeolocationCoordinates | null>((resolve) => {
           navigator.geolocation.getCurrentPosition(
             (pos) => resolve(pos.coords),
             () => resolve(null),
-            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+            { enableHighAccuracy: false, timeout: 3500, maximumAge: 300000 }
           );
         });
         if (coords) {
@@ -630,14 +641,6 @@ export function MarketplaceFeed({
         }
       }
 
-      const ipRes = await fetch("/api/location/detect", { cache: "no-store" });
-      if (ipRes.ok) {
-        const data = await ipRes.json();
-        if (data.city) {
-          applyDetected(data.city, "");
-          return;
-        }
-      }
       showToast("Couldn't auto-detect your city. Select it from the dropdown.");
     } catch {
       showToast("Location check failed. Select your city manually.");
