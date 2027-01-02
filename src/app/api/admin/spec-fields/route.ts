@@ -70,6 +70,30 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+  if (d.verticalId) {
+    const vExists = await prisma.marketplaceVertical.findUnique({
+      where: { id: d.verticalId },
+      select: { id: true },
+    });
+    if (!vExists) {
+      return NextResponse.json({ error: "Referenced vertical not found" }, { status: 404 });
+    }
+  }
+  if (d.categoryId) {
+    const cExists = await prisma.catalogCategory.findUnique({
+      where: { id: d.categoryId },
+      select: { id: true },
+    });
+    if (!cExists) {
+      return NextResponse.json({ error: "Referenced category not found" }, { status: 404 });
+    }
+  }
+  if (d.fieldType === "select" && d.options.length === 0) {
+    return NextResponse.json(
+      { error: "Select fields must include at least one option." },
+      { status: 400 }
+    );
+  }
 
   const created = await prisma.categorySpecField.create({
     data: {

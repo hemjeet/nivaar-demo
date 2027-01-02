@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { clearSessionCookie } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { passwordResetConfirmSchema } from "@/lib/validators";
 import { hashPassword } from "@/lib/password";
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
 
   if (!otpRecord) {
     return NextResponse.json(
-      { error: "No active reset code found. Please request a new 6-digit code." },
+      { error: "Invalid or expired reset code. Please request a new one." },
       { status: 400 }
     );
   }
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
       data: { consumedAt: new Date() },
     });
     return NextResponse.json(
-      { error: "This reset code has expired. Please request a new one." },
+      { error: "Invalid or expired reset code. Please request a new one." },
       { status: 410 }
     );
   }
@@ -77,7 +78,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Strictly verify with purpose: "reset" so email-verify codes can never reset passwords
   const isMatch = verifyEmailOtpHash(email, parsed.data.code, otpRecord.codeHash, "reset");
   if (!isMatch) {
     const nextAttempts = otpRecord.attempts + 1;
@@ -110,17 +110,21 @@ export async function POST(req: NextRequest) {
       where: { id: otpRecord.id },
       data: { consumedAt: now },
     }),
+    // Invalidate all prior JWT sessions across all devices via tokenVersion increment
     prisma.user.update({
       where: { id: user.id },
       data: {
         passwordHash: hashPassword(parsed.data.newPassword),
+        tokenVersion: { increment: 1 },
         ...(user.emailVerified ? {} : { emailVerified: true, emailVerifiedAt: now }),
       },
     }),
   ]);
 
+  await clearSessionCookie();
+
   return NextResponse.json({
     ok: true,
-    message: "Password updated! You can now log in with your new password.",
+    message: "Password updated! All prior sessions were signed out. Please log in with your new password.",
   });
 }

@@ -11,8 +11,9 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 // Sensitive identifier patterns — never allow full vehicle plates, VIN/chassis, Aadhaar, or PAN in public specs/text
 const FULL_VEHICLE_PLATE_RE =
-  /\b[A-Z]{2}[\s-]?\d{1,2}[\s-]?[A-Z]{1,3}[\s-]?\d{4}\b/i;
-const VIN_CHASSIS_RE = /\b[A-HJ-NPR-Z0-9]{17}\b/;
+  /\b[A-Z]{2}[\s-]?\d{1,2}[A-Z]?[\s-]?[A-Z]{1,3}[\s-]?\d{4}\b/i;
+const BH_VEHICLE_PLATE_RE = /\b\d{2}[\s-]?BH[\s-]?\d{4}[\s-]?[A-HJ-NP-Z]{1,2}\b/i;
+const VIN_CHASSIS_RE = /\b[A-HJ-NPR-Z0-9]{17}\b/g;
 const AADHAAR_RE = /\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/;
 const PAN_RE = /\b[A-Z]{5}\d{4}[A-Z]\b/i;
 
@@ -25,10 +26,11 @@ export const TRANSACTION_LABELS: Record<string, string> = {
 
 export function detectSensitiveAssetIdentifier(text: string): string | null {
   if (!text) return null;
-  if (FULL_VEHICLE_PLATE_RE.test(text)) {
+  if (FULL_VEHICLE_PLATE_RE.test(text) || BH_VEHICLE_PLATE_RE.test(text)) {
     return "Please remove full vehicle registration plate numbers — only select the 2-letter RTO state code.";
   }
-  if (VIN_CHASSIS_RE.test(text) && /[A-Z]/i.test(text) && /\d/.test(text)) {
+  const vinMatches = text.match(VIN_CHASSIS_RE);
+  if (vinMatches?.some((tok) => /[A-Z]/i.test(tok) && /\d/.test(tok))) {
     return "Please remove 17-character chassis/VIN numbers — keep vehicle identifiers private.";
   }
   if (AADHAAR_RE.test(text)) {

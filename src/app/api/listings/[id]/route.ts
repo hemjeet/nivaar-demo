@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { updateListingSchema } from "@/lib/validators";
 import { BUMP_COOLDOWN_DAYS } from "@/lib/moderation";
+import { suggestRealisticPrice } from "@/lib/pricing";
 import { publicUserSelect, serializeListing } from "@/lib/serializers";
 import {
   isStageVisible,
@@ -33,7 +34,6 @@ export async function GET(
   const isAdmin = Boolean(user?.isAdmin);
   const isOwner = existing.sellerId === user?.id;
 
-  // Non-owners/non-admins shouldn't browse rejected/pending listings publicly
   if (existing.approvalStatus !== "APPROVED" && !isOwner && !isAdmin) {
     return NextResponse.json(
       { error: "This listing is pending moderation review" },
@@ -41,7 +41,6 @@ export async function GET(
     );
   }
 
-  // Enforce vertical & category feature flags / rollout stage
   const config = await loadFullMarketplaceConfig();
   const verticalCfg = config.verticals.find((v) => v.id === existing.verticalId);
   const categoryCfg = config.categories.find((c) => c.id === existing.category);
@@ -65,10 +64,14 @@ export async function GET(
     return NextResponse.json({ error: "Listing not found" }, { status: 404 });
   }
 
-  await prisma.listing.update({
-    where: { id },
-    data: { viewsCount: { increment: 1 } },
-  });
+  // Avoid inflating views when owner or admin checks their own listing
+  const shouldBumpView = !isOwner && !isAdmin;
+  if (shouldBumpView) {
+    await prisma.listing.update({
+      where: { id },
+      data: { viewsCount: { increment: 1 } },
+    });
+  }
 
   const savedSet = new Set<string>();
   if (user) {
@@ -84,8 +87,12 @@ export async function GET(
     existing.category
   );
   const serialized = serializeListing(
-    { ...existing, viewsCount: existing.viewsCount + 1 },
-    savedSet
+    {
+      ...existing,
+      viewsCount: shouldBumpView ? existing.viewsCount + 1 : existing.viewsCount,
+    },
+    savedSet,
+    { includeModeration: isOwner || isAdmin }
   );
   serialized.categorySpecs = stripSensitiveSpecs(
     resolvedFields,
@@ -114,18 +121,66 @@ export async function PATCH(
     return NextResponse.json({ error: "You can only manage your own listings" }, { status: 403 });
   }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
   const parsed = updateListingSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid update payload" }, { status: 400 });
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid update payload" },
+      { status: 400 }
+    );
   }
+
+  const config = await loadFullMarketplaceConfig();
+  const verticalCfg = config.verticals.find((v) => v.id === existing.verticalId);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const data: any = {};
-  if (parsed.data.status) data.status = parsed.data.status;
-  if (parsed.data.priceInr) data.priceInr = parsed.data.priceInr;
 
-  // Anti-spam fair bump: 7-day cooldown (no paid ad boosts!)
+  if (parsed.data.status) {
+    // Disallow sellers from reactivating moderation-rejected listings
+    if (
+      parsed.data.status === "ACTIVE" &&
+      existing.approvalStatus === "REJECTED" &&
+      !user.isAdmin
+    ) {
+      return NextResponse.json(
+        { error: "Rejected listings cannot be reactivated without moderator review." },
+        { status: 403 }
+      );
+    }
+    data.status = parsed.data.status;
+  }
+
+  if (parsed.data.priceInr !== undefined) {
+    const maxPrice = verticalCfg?.maxPriceInr ?? 2000000;
+    if (parsed.data.priceInr > maxPrice) {
+      return NextResponse.json(
+        {
+          error: `Price exceeds the limit for ${verticalCfg?.label || "this vertical"} (max ₹${maxPrice.toLocaleString("en-IN")}).`,
+        },
+        { status: 400 }
+      );
+    }
+    data.priceInr = parsed.data.priceInr;
+    if (verticalCfg?.supportsPriceEstimate) {
+      const pricing = suggestRealisticPrice({
+        category: existing.category,
+        brand: existing.brand,
+        model: existing.model,
+        purchaseYear: existing.purchaseYear,
+        conditionGrade: existing.conditionGrade,
+        batteryHealth: existing.batteryHealth,
+        billAvailable: existing.billAvailable,
+        warrantyActive: existing.warrantyActive,
+        previousRepairs: existing.previousRepairs,
+        askingPrice: parsed.data.priceInr,
+      });
+      data.fairLowInr = pricing.low;
+      data.fairHighInr = pricing.high;
+      data.priceVerdict = pricing.verdict;
+    }
+  }
+
   if (parsed.data.bump) {
     const cooldownMs = BUMP_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
     const elapsed = Date.now() - new Date(existing.bumpedAt).getTime();
@@ -141,6 +196,10 @@ export async function PATCH(
     data.bumpedAt = new Date();
   }
 
+  if (Object.keys(data).length === 0) {
+    return NextResponse.json({ error: "No valid changes provided" }, { status: 400 });
+  }
+
   const updated = await prisma.listing.update({
     where: { id },
     data,
@@ -150,7 +209,9 @@ export async function PATCH(
     },
   });
 
-  return NextResponse.json({ listing: serializeListing(updated) });
+  return NextResponse.json({
+    listing: serializeListing(updated, undefined, { includeModeration: true }),
+  });
 }
 
 export async function DELETE(

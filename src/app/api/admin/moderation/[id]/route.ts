@@ -9,11 +9,22 @@ export async function PATCH(
 ) {
   const { id } = await context.params;
   const user = await getCurrentUser();
-  if (!user || !user.isAdmin) {
+  if (!user) {
+    return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  }
+  if (!user.isAdmin) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
 
-  const body = await req.json();
+  const existing = await prisma.listing.findUnique({
+    where: { id },
+    select: { id: true },
+  });
+  if (!existing) {
+    return NextResponse.json({ error: "Listing not found" }, { status: 404 });
+  }
+
+  const body = await req.json().catch(() => ({}));
   const parsed = moderateListingSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid moderation action" }, { status: 400 });
@@ -27,7 +38,6 @@ export async function PATCH(
     },
   });
 
-  // Resolve open reports once a moderator decides
   if (parsed.data.approvalStatus === "APPROVED") {
     await prisma.report.updateMany({
       where: { listingId: id, status: "OPEN" },

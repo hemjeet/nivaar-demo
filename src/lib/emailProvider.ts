@@ -1,10 +1,23 @@
 import crypto from "crypto";
 import { renderOtpEmail } from "./emailTemplates";
 
-const OTP_SECRET =
-  process.env.EMAIL_OTP_SECRET ||
-  process.env.AUTH_SECRET ||
+const DEV_FALLBACK_OTP_SECRET =
   "nivaar-local-email-otp-secret-change-in-production-32chars";
+
+function getOtpSecret(): string {
+  const configured = (
+    process.env.EMAIL_OTP_SECRET ||
+    process.env.AUTH_SECRET ||
+    ""
+  ).trim();
+  if (configured.length >= 32) return configured;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "EMAIL_OTP_SECRET (or AUTH_SECRET) must be configured in production (min 32 chars)."
+    );
+  }
+  return configured || DEV_FALLBACK_OTP_SECRET;
+}
 
 export const EMAIL_OTP_LENGTH = 6;
 export const EMAIL_OTP_EXPIRES_MINUTES = 10;
@@ -14,7 +27,6 @@ export const EMAIL_OTP_MAX_SENDS_PER_WINDOW = 5;
 export const EMAIL_OTP_WINDOW_SEC = 15 * 60;
 
 export function generateOtpCode(): string {
-  // Cryptographically random 6-digit numeric OTP (100000..999999)
   return crypto.randomInt(100000, 1000000).toString();
 }
 
@@ -34,7 +46,7 @@ export function hashEmailOtp(
     purpose === "reset"
       ? `reset:${cleanEmail}:${code.trim()}`
       : `${cleanEmail}:${code.trim()}`;
-  return crypto.createHmac("sha256", OTP_SECRET).update(payload).digest("hex");
+  return crypto.createHmac("sha256", getOtpSecret()).update(payload).digest("hex");
 }
 
 export function verifyEmailOtpHash(
@@ -53,7 +65,7 @@ export type EmailDeliveryMode = "resend" | "simulated";
 
 export function isSimulatedEmailMode(): boolean {
   if (process.env.NEXT_PUBLIC_DEMO_MODE === "true") return true;
-  if (!process.env.RESEND_API_KEY) return true;
+  if (process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY) return true;
   return false;
 }
 
@@ -61,11 +73,6 @@ export function getEmailProviderMode(): EmailDeliveryMode {
   return isSimulatedEmailMode() ? "simulated" : "resend";
 }
 
-/**
- * Only expose simulated OTP codes in the public demo sandbox or non-production
- * local/test environments. Never return raw OTPs in a real production build
- * when RESEND_API_KEY is missing!
- */
 export function canExposeSimulatedOtp(): boolean {
   return (
     process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
@@ -100,13 +107,14 @@ export async function sendEmailOtp(params: {
 
   const apiKey = process.env.RESEND_API_KEY;
   const from =
-    process.env.RESEND_FROM_EMAIL || "Nivaar <verify@nivaar.in>";
+    process.env.RESEND_FROM_EMAIL ||
+    "Nivaar Marketplace <verify@nivaarmarketplace.in>";
 
   if (!apiKey) {
     return {
       ok: false,
       mode: "resend",
-      error: "Email delivery provider is not configured on the server.",
+      error: "Email delivery service is not configured. Please try again later.",
     };
   }
 
@@ -134,8 +142,7 @@ export async function sendEmailOtp(params: {
     });
 
     if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      console.error("Resend email delivery failed:", res.status, detail.slice(0, 300));
+      console.error("Resend email delivery failed:", res.status);
       return {
         ok: false,
         mode: "resend",

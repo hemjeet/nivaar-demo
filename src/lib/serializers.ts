@@ -2,6 +2,7 @@ import { safeParsePhotos } from "./constants";
 import { safeParseCategorySpecs } from "./categorySpecs";
 import type { ListingDTO, MessageDTO } from "./types";
 
+// Never expose isAdmin, email, phone, or passwordHash on public seller DTOs.
 export const publicUserSelect = {
   id: true,
   name: true,
@@ -12,7 +13,6 @@ export const publicUserSelect = {
   emailVerified: true,
   idVerified: true,
   aadhaarVerified: true,
-  isAdmin: true,
   accountType: true,
   responseRate: true,
   dealsCount: true,
@@ -21,17 +21,26 @@ export const publicUserSelect = {
   createdAt: true,
 } as const;
 
+export interface SerializeListingOptions {
+  /** Only true for admins and the listing's own seller (hides internal scoring/flags from public). */
+  includeModeration?: boolean;
+}
+
 export function serializeListing(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   row: any,
-  savedSet?: Set<string>
+  savedSet?: Set<string>,
+  opts?: SerializeListingOptions
 ): ListingDTO {
+  const includeModeration = Boolean(opts?.includeModeration);
   let spamFlags: string[] = [];
-  try {
-    const parsed = JSON.parse(row.spamFlagsJson || "[]");
-    if (Array.isArray(parsed)) spamFlags = parsed.map(String);
-  } catch {
-    spamFlags = [];
+  if (includeModeration) {
+    try {
+      const parsed = JSON.parse(row.spamFlagsJson || "[]");
+      if (Array.isArray(parsed)) spamFlags = parsed.map(String);
+    } catch {
+      spamFlags = [];
+    }
   }
 
   const parsedSpecs =
@@ -85,21 +94,14 @@ export function serializeListing(
     conditionGrade: row.conditionGrade,
     batteryHealth: row.batteryHealth,
     billAvailable: row.billAvailable,
-    // Never expose raw private invoice storage keys or unredacted invoice URLs publicly
-    billUrl:
-      typeof row.billUrl === "string" &&
-      row.billUrl &&
-      !row.billUrl.startsWith("private://")
-        ? row.billUrl
-        : null,
+    // Never expose invoice URLs or private storage keys on listing DTOs
+    billUrl: null,
     boxAvailable: row.boxAvailable,
     warrantyActive: row.warrantyActive,
     warrantyNote: row.warrantyNote,
-    // Mask IMEI publicly even if a seller typed extra digits
     imeiMasked: row.imeiMasked
       ? `••••${String(row.imeiMasked).replace(/\s|-/g, "").slice(-4)}`
       : "",
-    // Only independently verified IMEIs should be true; seller-entered stays false
     imeiChecked: Boolean(row.imeiChecked),
     screenCondition: row.screenCondition,
     bodyCondition: row.bodyCondition,
@@ -113,12 +115,12 @@ export function serializeListing(
     photos: safeParsePhotos(row.photosJson),
     status: row.status,
     approvalStatus: row.approvalStatus || "APPROVED",
-    moderationNote: row.moderationNote || "",
-    dealerFlagScore: row.dealerFlagScore || 0,
+    moderationNote: includeModeration ? row.moderationNote || "" : "",
+    dealerFlagScore: includeModeration ? row.dealerFlagScore || 0 : 0,
     spamFlags,
     viewsCount: row.viewsCount,
     likesCount: row._count?.savedBy ?? 0,
-    reportsCount: row._count?.reports ?? 0,
+    reportsCount: includeModeration ? row._count?.reports ?? 0 : 0,
     isSaved: savedSet ? savedSet.has(row.id) : false,
     bumpedAt: new Date(row.bumpedAt).toISOString(),
     createdAt: new Date(row.createdAt).toISOString(),

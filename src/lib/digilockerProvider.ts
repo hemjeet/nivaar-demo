@@ -1,10 +1,20 @@
-export type DigilockerMode = "cashfree" | "demo";
+export type DigilockerMode = "cashfree" | "demo" | "disabled";
 
 export function getActiveDigilockerProvider(): DigilockerMode {
-  if (process.env.CASHFREE_CLIENT_ID && process.env.CASHFREE_CLIENT_SECRET) {
+  if (
+    process.env.NEXT_PUBLIC_DEMO_MODE !== "true" &&
+    process.env.CASHFREE_CLIENT_ID &&
+    process.env.CASHFREE_CLIENT_SECRET
+  ) {
     return "cashfree";
   }
-  return "demo";
+  if (
+    process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
+    process.env.NODE_ENV !== "production"
+  ) {
+    return "demo";
+  }
+  return "disabled";
 }
 
 function getCashfreeBaseUrl(): string {
@@ -24,6 +34,15 @@ export async function createDigilockerSession(input: {
   message?: string;
 }> {
   const mode = getActiveDigilockerProvider();
+
+  if (mode === "disabled") {
+    return {
+      ok: false,
+      mode,
+      verificationId: input.verificationId,
+      message: "DigiLocker identity verification is not enabled in this environment.",
+    };
+  }
 
   if (mode === "cashfree") {
     const res = await fetch(`${getCashfreeBaseUrl()}/verification/digilocker`, {
@@ -59,7 +78,6 @@ export async function createDigilockerSession(input: {
     };
   }
 
-  // Zero-cost local/beta DigiLocker simulation until Cashfree keys are configured
   const demoCallback = `${input.redirectUrl}?verification_id=${encodeURIComponent(
     input.verificationId
   )}&mode=demo`;
@@ -84,6 +102,14 @@ export async function fetchDigilockerAadhaar(input: {
   message?: string;
 }> {
   const mode = getActiveDigilockerProvider();
+
+  if (mode === "disabled") {
+    return {
+      ok: false,
+      mode,
+      message: "DigiLocker identity verification is not enabled in this environment.",
+    };
+  }
 
   if (mode === "cashfree") {
     const url = `${getCashfreeBaseUrl()}/verification/digilocker/document/AADHAAR?verification_id=${encodeURIComponent(
@@ -111,7 +137,6 @@ export async function fetchDigilockerAadhaar(input: {
     const maskedUid = String(data?.uid || "");
     const digitsOnly = maskedUid.replace(/\D/g, "");
     const last4 = digitsOnly.slice(-4) || "XXXX";
-    // Unique deterministic identity seed without ever storing raw Aadhaar
     const identitySeed =
       data?.reference_id || `${maskedUid}|${data?.name || ""}|${data?.dob || ""}`;
 

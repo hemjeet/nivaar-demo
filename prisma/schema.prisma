@@ -38,6 +38,7 @@ model User {
   idProofType        String?
   idReviewStatus     String         @default("NONE") // NONE | PENDING | APPROVED | REJECTED
   idReviewNote       String?
+  tokenVersion       Int            @default(0)
   isAdmin            Boolean        @default(false)
   accountType        String         @default("END_USER")
   responseRate       Int            @default(95)

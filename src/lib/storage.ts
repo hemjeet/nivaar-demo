@@ -8,6 +8,8 @@ export const ALLOWED_IMAGE_TYPES: Record<string, string> = {
   "image/webp": "webp",
 };
 
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+
 export function isCloudStorageConfigured(): boolean {
   return Boolean(
     process.env.S3_BUCKET &&
@@ -20,7 +22,7 @@ let cachedClient: S3Client | null = null;
 
 function getS3Client(): S3Client {
   if (cachedClient) return cachedClient;
-  const endpoint = process.env.S3_ENDPOINT || undefined; // Set for Cloudflare R2; omit for AWS S3
+  const endpoint = process.env.S3_ENDPOINT || undefined;
   cachedClient = new S3Client({
     region: process.env.S3_REGION || "ap-south-1",
     endpoint,
@@ -43,9 +45,16 @@ export function getBucketForPurpose(purpose: "photo" | "bill"): string {
 export async function createPresignedUpload(input: {
   contentType: string;
   purpose: "photo" | "bill";
+  sizeBytes?: number;
 }): Promise<{ uploadUrl: string; publicUrl: string; key: string }> {
   const ext = ALLOWED_IMAGE_TYPES[input.contentType];
   if (!ext) throw new Error("Unsupported image format");
+  if (
+    typeof input.sizeBytes === "number" &&
+    (input.sizeBytes < 1 || input.sizeBytes > MAX_UPLOAD_BYTES)
+  ) {
+    throw new Error("File size exceeds allowed limit");
+  }
 
   const folder = input.purpose === "bill" ? "invoices" : "listings";
   const key = `${folder}/${randomUUID()}.${ext}`;
@@ -55,11 +64,11 @@ export async function createPresignedUpload(input: {
     Bucket: bucket,
     Key: key,
     ContentType: input.contentType,
+    ...(typeof input.sizeBytes === "number" ? { ContentLength: input.sizeBytes } : {}),
   });
 
   const uploadUrl = await getSignedUrl(getS3Client(), cmd, { expiresIn: 300 });
 
-  // Public CDN base for listing photos; private invoices return an API-proxied or signed key marker
   const baseUrl = (process.env.S3_PUBLIC_BASE_URL || "").replace(/\/+$/, "");
   const publicUrl =
     input.purpose === "bill"

@@ -90,10 +90,20 @@ export async function GET(req: NextRequest) {
   if (savedOnly) {
     if (!user) return NextResponse.json({ listings: [] });
     where.id = { in: Array.from(savedSet) };
+    // Keep moderation & feature-flag enforcement on saved listings for non-admins
     delete where.status;
-    delete where.approvalStatus;
-    delete where.verticalId;
-    delete where.category;
+    if (!isAdmin) {
+      where.approvalStatus = "APPROVED";
+      if (visibleVerticalIds.length === 0 || visibleCategoryIds.length === 0) {
+        return NextResponse.json({ listings: [] });
+      }
+      where.verticalId = { in: visibleVerticalIds };
+      where.category = { in: visibleCategoryIds };
+    } else {
+      delete where.approvalStatus;
+      delete where.verticalId;
+      delete where.category;
+    }
   }
 
   if (city && city !== "All India" && city !== "All NCR") {
@@ -123,20 +133,26 @@ export async function GET(req: NextRequest) {
     where.createdAt = { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
   }
 
-  if (minPriceRaw || maxPriceRaw) {
-    const priceFilter: { gte?: number; lte?: number } = {};
-    const minPrice = minPriceRaw ? Number(minPriceRaw) : null;
-    const maxPrice = maxPriceRaw ? Number(maxPriceRaw) : null;
+  const minPriceTrim = (minPriceRaw ?? "").trim();
+  const maxPriceTrim = (maxPriceRaw ?? "").trim();
+  if (minPriceTrim !== "" || maxPriceTrim !== "") {
+    const parseNonNegInt = (s: string) => {
+      if (!/^\d+$/.test(s)) return NaN;
+      const n = Number(s);
+      return Number.isSafeInteger(n) && n >= 0 ? n : NaN;
+    };
+    const minPrice = minPriceTrim !== "" ? parseNonNegInt(minPriceTrim) : null;
+    const maxPrice = maxPriceTrim !== "" ? parseNonNegInt(maxPriceTrim) : null;
 
-    if (minPrice !== null && (Number.isNaN(minPrice) || minPrice < 0)) {
+    if (minPrice !== null && Number.isNaN(minPrice)) {
       return NextResponse.json(
-        { error: "Minimum price must be ₹0 or higher." },
+        { error: "Minimum price must be a non-negative whole number." },
         { status: 400 }
       );
     }
-    if (maxPrice !== null && (Number.isNaN(maxPrice) || maxPrice < 0)) {
+    if (maxPrice !== null && Number.isNaN(maxPrice)) {
       return NextResponse.json(
-        { error: "Maximum price must be ₹0 or higher." },
+        { error: "Maximum price must be a non-negative whole number." },
         { status: 400 }
       );
     }
@@ -146,8 +162,10 @@ export async function GET(req: NextRequest) {
         { status: 400 }
       );
     }
+    const priceFilter: { gte?: number; lte?: number } = {};
     if (minPrice !== null) priceFilter.gte = minPrice;
-    if (maxPrice !== null && maxPrice > 0) priceFilter.lte = maxPrice;
+    // Zero is treated as a valid upper bound (e.g. maxPrice=0 matches only ₹0 listings)
+    if (maxPrice !== null) priceFilter.lte = maxPrice;
     if (Object.keys(priceFilter).length > 0) where.priceInr = priceFilter;
   }
 
@@ -218,7 +236,9 @@ export async function GET(req: NextRequest) {
   // Strip any sensitive spec fields before returning
   const specFieldsByCat = new Map<string, typeof viewerConfig.specFields>();
   const serialized = rows.map((r) => {
-    const dto = serializeListing(r, savedSet);
+    const dto = serializeListing(r, savedSet, {
+      includeModeration: mine || isAdmin,
+    });
     const cacheKey = `${dto.verticalId || "electronics"}:${dto.category}`;
     let fields = specFieldsByCat.get(cacheKey);
     if (!fields) {
@@ -752,7 +772,7 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json(
     {
-      listing: serializeListing(created),
+      listing: serializeListing(created, undefined, { includeModeration: true }),
       heldForReview: approvalStatus === "PENDING_REVIEW",
       reviewReason: scan.summaryNote,
     },

@@ -7,11 +7,19 @@ import {
   EMAIL_OTP_MAX_SENDS_PER_WINDOW,
   EMAIL_OTP_RESEND_COOLDOWN_SEC,
   EMAIL_OTP_WINDOW_SEC,
+  canExposeSimulatedOtp,
   generateOtpCode,
   hashEmailOtp,
   normalizeEmail,
   sendEmailOtp,
 } from "@/lib/emailProvider";
+
+const GENERIC_RESET_RESPONSE = {
+  ok: true,
+  message: "If an account exists for that email, a 6-digit reset code has been sent.",
+  cooldownSec: EMAIL_OTP_RESEND_COOLDOWN_SEC,
+  expiresMinutes: EMAIL_OTP_EXPIRES_MINUTES,
+};
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
@@ -43,15 +51,9 @@ export async function POST(req: NextRequest) {
     select: { id: true, name: true },
   });
 
-  // Always return a generic success message when the email doesn't match an account
-  // to prevent attackers from enumerating registered email addresses.
+  // Always return the same generic shape so attackers cannot enumerate registered emails.
   if (!user) {
-    return NextResponse.json({
-      ok: true,
-      message: "If an account exists for that email, a 6-digit reset code has been sent.",
-      cooldownSec: EMAIL_OTP_RESEND_COOLDOWN_SEC,
-      expiresMinutes: EMAIL_OTP_EXPIRES_MINUTES,
-    });
+    return NextResponse.json(GENERIC_RESET_RESPONSE);
   }
 
   const latest = await prisma.emailOtp.findFirst({
@@ -63,14 +65,8 @@ export async function POST(req: NextRequest) {
   if (latest) {
     const elapsedSec = Math.floor((Date.now() - latest.lastSentAt.getTime()) / 1000);
     if (elapsedSec < EMAIL_OTP_RESEND_COOLDOWN_SEC) {
-      const retryAfterSec = EMAIL_OTP_RESEND_COOLDOWN_SEC - elapsedSec;
-      return NextResponse.json(
-        {
-          error: `Please wait ${retryAfterSec}s before requesting another reset code.`,
-          retryAfterSec,
-        },
-        { status: 429 }
-      );
+      // Enforce cooldown silently without confirming the email exists
+      return NextResponse.json(GENERIC_RESET_RESPONSE);
     }
   }
 
@@ -112,11 +108,7 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({
-    ok: true,
-    mode: delivery.mode,
-    message: "If an account exists for that email, a 6-digit reset code has been sent.",
-    cooldownSec: EMAIL_OTP_RESEND_COOLDOWN_SEC,
-    expiresMinutes: EMAIL_OTP_EXPIRES_MINUTES,
-    ...(delivery.demoCode ? { demoCode: delivery.demoCode } : {}),
+    ...GENERIC_RESET_RESPONSE,
+    ...(canExposeSimulatedOtp() && delivery.demoCode ? { demoCode: delivery.demoCode } : {}),
   });
 }

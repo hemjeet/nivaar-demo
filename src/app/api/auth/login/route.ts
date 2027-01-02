@@ -6,15 +6,16 @@ import { verifyPassword } from "@/lib/password";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 
 export async function POST(req: NextRequest) {
-  const rl = await checkRateLimit(`login:${getClientIp(req)}`, 15, 300);
-  if (!rl.allowed) {
+  const ip = getClientIp(req);
+  const ipRl = await checkRateLimit(`login:${ip}`, 15, 300);
+  if (!ipRl.allowed) {
     return NextResponse.json(
       { error: "Too many login attempts. Please wait a few minutes." },
       { status: 429 }
     );
   }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
   const parsed = passwordLoginSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -24,7 +25,18 @@ export async function POST(req: NextRequest) {
   }
 
   const raw = parsed.data.identifier.toLowerCase();
-  const phoneCandidate = raw.replace(/^\+91/, "").slice(-10);
+  const idRl = await checkRateLimit(`login-id:${raw}`, 10, 300);
+  if (!idRl.allowed) {
+    return NextResponse.json(
+      { error: "Too many login attempts for this account. Please wait a few minutes." },
+      { status: 429 }
+    );
+  }
+
+  const isPhoneLike = /^\+?[0-9]{10,13}$/.test(raw.replace(/[\s-]/g, ""));
+  const phoneCandidate = isPhoneLike
+    ? raw.replace(/\D/g, "").slice(-10)
+    : "";
 
   const user = await prisma.user.findFirst({
     where: {
@@ -33,6 +45,12 @@ export async function POST(req: NextRequest) {
         { email: raw },
         ...(phoneCandidate.length === 10 ? [{ phone: phoneCandidate }] : []),
       ],
+    },
+    select: {
+      id: true,
+      username: true,
+      passwordHash: true,
+      tokenVersion: true,
     },
   });
 
@@ -43,7 +61,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  await setSessionCookie({ userId: user.id, username: user.username });
+  await setSessionCookie({
+    userId: user.id,
+    username: user.username,
+    tv: user.tokenVersion,
+  });
 
   const safeUser = await prisma.user.findUnique({
     where: { id: user.id },

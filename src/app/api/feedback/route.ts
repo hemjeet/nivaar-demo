@@ -4,6 +4,14 @@ import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 
+function isInternalFeedbackEnabled(): boolean {
+  return (
+    process.env.ENABLE_INTERNAL_FEEDBACK === "true" ||
+    process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
+    process.env.NODE_ENV !== "production"
+  );
+}
+
 const feedbackSchema = z.object({
   category: z.enum(["bug", "ux", "feature", "other"]).default("ux"),
   message: z
@@ -15,6 +23,13 @@ const feedbackSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  if (!isInternalFeedbackEnabled()) {
+    return NextResponse.json(
+      { error: "Feedback is collected via support@nivaarmarketplace.in in production." },
+      { status: 404 }
+    );
+  }
+
   const rl = await checkRateLimit(`feedback:${getClientIp(req)}`, 8, 600);
   if (!rl.allowed) {
     return NextResponse.json(
@@ -54,7 +69,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
-    console.error("Feedback save failed:", err);
+    console.error("Feedback save failed:", err instanceof Error ? err.name : "unknown");
     return NextResponse.json(
       { error: "Could not save feedback right now. Please try again." },
       { status: 500 }

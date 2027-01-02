@@ -14,25 +14,40 @@ export async function PATCH(
 ) {
   const { userId } = await context.params;
   const admin = await getCurrentUser();
-  if (!admin || !admin.isAdmin) {
+  if (!admin) {
+    return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  }
+  if (!admin.isAdmin) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
 
-  const body = await req.json();
+  const existing = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true },
+  });
+  if (!existing) {
+    return NextResponse.json({ error: "User not found" }, { status: 404 });
+  }
+
+  const body = await req.json().catch(() => ({}));
   const parsed = decisionSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid review decision" }, { status: 400 });
   }
 
   const approve = parsed.data.decision === "APPROVED";
+  // Note: manual ID review does NOT verify phone numbers — never mutate phoneVerified here.
   const updated = await prisma.user.update({
     where: { id: userId },
     data: {
       idReviewStatus: parsed.data.decision,
-      idReviewNote: parsed.data.note || (approve ? `Approved by @${admin.username}` : "Please upload a clearer redacted ID photo."),
+      idReviewNote:
+        parsed.data.note ||
+        (approve
+          ? `Approved by @${admin.username}`
+          : "Please upload a clearer redacted ID photo."),
       idVerified: approve,
       aadhaarVerified: approve,
-      phoneVerified: approve ? true : undefined,
       aadhaarVerifiedAt: approve ? new Date() : null,
     },
     select: {

@@ -35,7 +35,7 @@ export async function GET() {
 
   return NextResponse.json({
     queue: rows.map((r) => ({
-      ...serializeListing(r),
+      ...serializeListing(r, undefined, { includeModeration: true }),
       reports: r.reports.map((rep) => ({
         id: rep.id,
         listingId: rep.listingId,

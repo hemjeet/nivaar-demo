@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import {
   ALLOWED_IMAGE_TYPES,
+  MAX_UPLOAD_BYTES,
   createPresignedUpload,
   isCloudStorageConfigured,
 } from "@/lib/storage";
@@ -13,6 +14,11 @@ const presignSchema = z.object({
     message: "Only JPG, PNG, or WebP images are supported",
   }),
   purpose: z.enum(["photo", "bill"]).default("photo"),
+  sizeBytes: z.coerce
+    .number()
+    .int()
+    .min(1, "File cannot be empty")
+    .max(MAX_UPLOAD_BYTES, "Image must be under 5 MB"),
 });
 
 export async function POST(req: NextRequest) {
@@ -36,14 +42,20 @@ export async function POST(req: NextRequest) {
   }
 
   if (!isCloudStorageConfigured()) {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Media storage is temporarily unavailable." },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ mode: "local" });
   }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
   const parsed = presignSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid file type" },
+      { error: parsed.error.issues[0]?.message || "Invalid upload request" },
       { status: 400 }
     );
   }

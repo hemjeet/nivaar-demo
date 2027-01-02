@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { safeParsePhotos } from "@/lib/constants";
 import { serializeMessage } from "@/lib/serializers";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { isStageVisible, loadFullMarketplaceConfig } from "@/lib/marketplaceConfig";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -103,7 +105,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = await req.json();
+  const rl = await checkRateLimit(`chat-open:${user.id}`, 20, 600);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many new chats started. Please wait a few minutes." },
+      { status: 429 }
+    );
+  }
+
+  const body = await req.json().catch(() => ({}));
   const parsed = createThreadSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Listing ID is required" }, { status: 400 });
@@ -115,6 +125,22 @@ export async function POST(req: NextRequest) {
   }
   if (listing.sellerId === user.id) {
     return NextResponse.json({ error: "You cannot start a buyer chat on your own listing" }, { status: 400 });
+  }
+  if (!user.isAdmin) {
+    if (listing.approvalStatus !== "APPROVED") {
+      return NextResponse.json({ error: "Listing is not available for messaging" }, { status: 404 });
+    }
+    const cfg = await loadFullMarketplaceConfig();
+    const v = cfg.verticals.find((x) => x.id === listing.verticalId);
+    const c = cfg.categories.find((x) => x.id === listing.category);
+    if (
+      !v ||
+      !c ||
+      !isStageVisible(v.id, v.isEnabled, v.rolloutStage, false) ||
+      !isStageVisible(c.id, c.isEnabled, c.rolloutStage, false)
+    ) {
+      return NextResponse.json({ error: "Listing is not available for messaging" }, { status: 404 });
+    }
   }
 
   const thread = await prisma.chatThread.upsert({

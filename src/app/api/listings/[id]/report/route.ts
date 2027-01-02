@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { reportListingSchema } from "@/lib/validators";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { isStageVisible, loadFullMarketplaceConfig } from "@/lib/marketplaceConfig";
 
 export async function POST(
   req: NextRequest,
@@ -13,6 +15,14 @@ export async function POST(
     return NextResponse.json({ error: "Sign in to report a listing" }, { status: 401 });
   }
 
+  const rl = await checkRateLimit(`report:${user.id}`, 10, 600);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many reports submitted. Please wait a few minutes." },
+      { status: 429 }
+    );
+  }
+
   const listing = await prisma.listing.findUnique({ where: { id } });
   if (!listing) {
     return NextResponse.json({ error: "Listing not found" }, { status: 404 });
@@ -20,8 +30,24 @@ export async function POST(
   if (listing.sellerId === user.id) {
     return NextResponse.json({ error: "You cannot report your own listing" }, { status: 400 });
   }
+  if (!user.isAdmin) {
+    if (listing.approvalStatus !== "APPROVED") {
+      return NextResponse.json({ error: "Listing not found" }, { status: 404 });
+    }
+    const cfg = await loadFullMarketplaceConfig();
+    const v = cfg.verticals.find((x) => x.id === listing.verticalId);
+    const c = cfg.categories.find((x) => x.id === listing.category);
+    if (
+      !v ||
+      !c ||
+      !isStageVisible(v.id, v.isEnabled, v.rolloutStage, false) ||
+      !isStageVisible(c.id, c.isEnabled, c.rolloutStage, false)
+    ) {
+      return NextResponse.json({ error: "Listing not found" }, { status: 404 });
+    }
+  }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
   const parsed = reportListingSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Select a valid report reason" }, { status: 400 });

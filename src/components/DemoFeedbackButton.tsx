@@ -3,6 +3,10 @@
 import { useState } from "react";
 import { MessageSquarePlus, X } from "lucide-react";
 
+const USE_INTERNAL_FEEDBACK =
+  process.env.NEXT_PUBLIC_ENABLE_INTERNAL_FEEDBACK === "true" ||
+  process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
 export function DemoFeedbackButton() {
   const [open, setOpen] = useState(false);
   const [category, setCategory] = useState<"bug" | "ux" | "feature" | "other">("ux");
@@ -11,6 +15,19 @@ export function DemoFeedbackButton() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+
+  // In production, route feedback directly via email while keeping internal DB feedback dev/demo-only
+  if (!USE_INTERNAL_FEEDBACK) {
+    return (
+      <a
+        href="mailto:support@nivaarmarketplace.in?subject=Nivaar%20Marketplace%20Feedback"
+        className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#124B43] hover:underline"
+      >
+        <MessageSquarePlus className="w-4 h-4" />
+        Share Feedback
+      </a>
+    );
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

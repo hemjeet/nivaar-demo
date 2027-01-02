@@ -40,7 +40,10 @@ export async function GET(req: NextRequest) {
         5
       )}&lon=${lon.toFixed(5)}&zoom=18&addressdetails=1`;
       const res = await fetch(url, {
-        headers: { "User-Agent": "NivaarMarketplace/1.0" },
+        headers: {
+          "User-Agent":
+            "NivaarMarketplace/1.0 (https://www.nivaarmarketplace.in; support@nivaarmarketplace.in)",
+        },
         cache: "no-store",
         signal: AbortSignal.timeout(4000),
       });

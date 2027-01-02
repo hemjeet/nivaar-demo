@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { updateOfferSchema } from "@/lib/validators";
 import { formatINR } from "@/lib/constants";
 import { serializeMessage } from "@/lib/serializers";
+import { checkRateLimit } from "@/lib/rateLimit";
 
 export async function PATCH(
   req: NextRequest,
@@ -13,6 +14,14 @@ export async function PATCH(
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  }
+
+  const rl = await checkRateLimit(`offer-act:${user.id}`, 30, 300);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many offer updates. Please wait a moment." },
+      { status: 429 }
+    );
   }
 
   const msg = await prisma.message.findUnique({
@@ -40,10 +49,23 @@ export async function PATCH(
     );
   }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
   const parsed = updateOfferSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+  }
+
+  if (parsed.data.status === "ACCEPTED") {
+    const listing = await prisma.listing.findUnique({
+      where: { id: msg.thread.listingId },
+      select: { status: true, approvalStatus: true },
+    });
+    if (!listing || listing.status !== "ACTIVE" || listing.approvalStatus !== "APPROVED") {
+      return NextResponse.json(
+        { error: "Cannot accept an offer because this listing is no longer active." },
+        { status: 409 }
+      );
+    }
   }
 
   const updated = await prisma.message.update({
@@ -61,7 +83,7 @@ export async function PATCH(
       kind: "SYSTEM",
       body:
         parsed.data.status === "ACCEPTED"
-          ? `Offer of ${formatINR(msg.offerAmountInr ?? 0)} accepted. Please inspect in person at the agreed public Metro/Mall zone.`
+          ? `Offer of ${formatINR(msg.offerAmountInr ?? 0)} accepted. Please inspect in person at the agreed public exchange zone.`
           : `Offer of ${formatINR(msg.offerAmountInr ?? 0)} was declined.`,
     },
   });

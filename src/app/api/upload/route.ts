@@ -6,11 +6,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import {
   ALLOWED_IMAGE_TYPES,
+  MAX_UPLOAD_BYTES,
   isCloudStorageConfigured,
   putBufferToCloud,
 } from "@/lib/storage";
-
-const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
@@ -35,9 +34,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const formData = await req.formData();
-  const file = formData.get("file");
-  const purpose = formData.get("purpose") === "bill" ? "bill" : "photo";
+  const formData = await req.formData().catch(() => null);
+  const file = formData?.get("file");
+  const purpose = formData?.get("purpose") === "bill" ? "bill" : "photo";
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "No image file provided" }, { status: 400 });
@@ -51,7 +50,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (file.size > MAX_BYTES) {
+  if (file.size < 1 || file.size > MAX_UPLOAD_BYTES) {
     return NextResponse.json({ error: "Image must be under 5 MB" }, { status: 400 });
   }
 
@@ -76,7 +75,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Automatically store in AWS S3 / Cloudflare R2 in production
   if (isCloudStorageConfigured()) {
     try {
       const url = await putBufferToCloud({
@@ -86,17 +84,25 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json({ url, storage: "cloud" }, { status: 201 });
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Cloud storage upload failed";
-      console.error("S3 upload error:", err);
+      console.error(
+        "Cloud storage upload error:",
+        err instanceof Error ? err.name : "unknown"
+      );
       return NextResponse.json(
-        { error: `S3 upload failed: ${message}` },
+        { error: "Could not upload image right now. Please try again." },
         { status: 502 }
       );
     }
   }
 
-  // Automatic local disk fallback for zero-config local development
+  // Never fall back to ephemeral local disk in production serverless builds
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Media storage is temporarily unavailable." },
+      { status: 503 }
+    );
+  }
+
   const uploadDir = path.join(process.cwd(), "public", "uploads");
   await mkdir(uploadDir, { recursive: true });
   const fileName = `${randomUUID()}.${ext}`;

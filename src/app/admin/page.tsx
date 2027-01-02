@@ -51,6 +51,7 @@ export default function AdminModerationPage() {
   const [queue, setQueue] = useState<ModerationItem[]>([]);
   const [verifications, setVerifications] = useState<VerificationItem[]>([]);
   const [feedback, setFeedback] = useState<FeedbackItem[]>([]);
+  const [feedbackEnabled, setFeedbackEnabled] = useState(true);
   const [loading, setLoading] = useState(false);
 
   const loadAll = useCallback(async () => {
@@ -64,7 +65,13 @@ export default function AdminModerationPage() {
       ]);
       if (mRes.ok) setQueue((await mRes.json()).queue || []);
       if (vRes.ok) setVerifications((await vRes.json()).requests || []);
-      if (fRes.ok) setFeedback((await fRes.json()).feedback || []);
+      if (fRes.status === 404) {
+        setFeedbackEnabled(false);
+        setFeedback([]);
+      } else if (fRes.ok) {
+        setFeedbackEnabled(true);
+        setFeedback((await fRes.json()).feedback || []);
+      }
     } finally {
       setLoading(false);
     }
@@ -159,9 +166,11 @@ export default function AdminModerationPage() {
           <span className="px-3 py-1 rounded-full text-xs font-bold brand-pill">
             {verifications.length} IDs
           </span>
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#EFF2EB] text-[#172522]">
-            {feedback.length} feedback
-          </span>
+          {feedbackEnabled && (
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#EFF2EB] text-[#172522]">
+              {feedback.length} feedback
+            </span>
+          )}
         </div>
       </div>
 
@@ -187,16 +196,18 @@ export default function AdminModerationPage() {
         >
           ID Verifications ({verifications.length})
         </button>
-        <button
-          onClick={() => setTab("feedback")}
-          className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
-            tab === "feedback"
-              ? "bg-[#141414] text-white"
-              : "bg-[#F5F6F8] text-[#57585A]"
-          }`}
-        >
-          Feedback ({feedback.length})
-        </button>
+        {feedbackEnabled && (
+          <button
+            onClick={() => setTab("feedback")}
+            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+              tab === "feedback"
+                ? "bg-[#141414] text-white"
+                : "bg-[#F5F6F8] text-[#57585A]"
+            }`}
+          >
+            Feedback ({feedback.length})
+          </button>
+        )}
         <button
           onClick={() => setTab("catalog")}
           className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${

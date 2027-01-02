@@ -135,6 +135,6 @@ export async function POST(req: NextRequest) {
     select: authUserSelect,
   });
 
-  await setSessionCookie({ userId: user.id, username: user.username });
+  await setSessionCookie({ userId: user.id, username: user.username, tv: 0 });
   return NextResponse.json({ user }, { status: 201 });
 }

@@ -10,14 +10,29 @@ const cityField = z
 const safeMediaUrl = z
   .string()
   .trim()
-  .refine(
-    (v) =>
-      v.startsWith("https://") ||
-      v.startsWith("http://localhost") ||
-      v.startsWith("/uploads/") ||
-      v.startsWith("/seed/"),
-    "Invalid image URL"
-  );
+  .refine((v) => {
+    if (v.startsWith("/seed/")) return true;
+    if (process.env.NODE_ENV !== "production" && v.startsWith("/uploads/")) return true;
+    if (process.env.NODE_ENV !== "production" && v.startsWith("http://localhost")) return true;
+    if (!v.startsWith("https://")) return false;
+    const base = (process.env.S3_PUBLIC_BASE_URL || "").trim().replace(/\/+$/, "");
+    if (base && v.startsWith(`${base}/`)) return true;
+    const bucket = (process.env.S3_BUCKET || "").trim();
+    if (bucket && !base) {
+      try {
+        const u = new URL(v);
+        return (
+          u.hostname === `${bucket}.s3.${process.env.S3_REGION || "ap-south-1"}.amazonaws.com` ||
+          u.hostname.endsWith(".amazonaws.com") ||
+          u.hostname.endsWith(".r2.cloudflarestorage.com")
+        );
+      } catch {
+        return false;
+      }
+    }
+    // Fallback when S3_BUCKET isn't configured in dev/preview builds
+    return process.env.NODE_ENV !== "production" || (!base && !bucket);
+  }, "Invalid image URL");
 
 const safeBillUrl = z
   .string()
@@ -25,10 +40,8 @@ const safeBillUrl = z
   .refine(
     (v) =>
       v.startsWith("private://") ||
-      v.startsWith("https://") ||
-      v.startsWith("/uploads/") ||
-      v.startsWith("/seed/"),
-    "Invalid invoice reference"
+      (process.env.NODE_ENV !== "production" && v.startsWith("/uploads/")),
+    "Invoice must be uploaded through the private vault"
   );
 
 export const createListingSchema = z.object({
@@ -106,7 +119,8 @@ export const createListingSchema = z.object({
 export const updateListingSchema = z.object({
   status: z.enum(["ACTIVE", "RESERVED", "SOLD"]).optional(),
   bump: z.boolean().optional(),
-  priceInr: z.coerce.number().int().min(500).max(2000000).optional(),
+  // Vertical-specific maxPriceInr is enforced authoritatively server-side in PATCH /api/listings/[id]
+  priceInr: z.coerce.number().int().min(100).max(1000000000).optional(),
 });
 
 export const otpLoginSchema = z.object({
@@ -260,7 +274,8 @@ export const demoLoginSchema = z.object({
 export const sendMessageSchema = z.object({
   body: z.string().trim().min(1).max(1000),
   kind: z.enum(["TEXT", "OFFER"]).default("TEXT"),
-  offerAmountInr: z.coerce.number().int().min(100).max(2000000).optional(),
+  // Vertical-specific maxPriceInr is enforced authoritatively server-side in POST /api/chats/[threadId]/messages
+  offerAmountInr: z.coerce.number().int().min(100).max(1000000000).optional(),
 });
 
 export const updateOfferSchema = z.object({

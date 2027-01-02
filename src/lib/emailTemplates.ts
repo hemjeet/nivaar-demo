@@ -46,7 +46,7 @@ function getEmailAssetBaseUrl(): string {
   if (vercelUrl) {
     return `https://${vercelUrl}`;
   }
-  return "https://nivaar-web.vercel.app";
+  return "https://www.nivaarmarketplace.in";
 }
 
 export interface EmailLayoutOptions {

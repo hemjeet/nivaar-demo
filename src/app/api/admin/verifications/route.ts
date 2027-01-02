@@ -5,7 +5,10 @@ import { getPrivateInvoiceSignedUrl, isCloudStorageConfigured } from "@/lib/stor
 
 export async function GET() {
   const user = await getCurrentUser();
-  if (!user || !user.isAdmin) {
+  if (!user) {
+    return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  }
+  if (!user.isAdmin) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
 
@@ -17,7 +20,6 @@ export async function GET() {
       name: true,
       username: true,
       city: true,
-      phone: true,
       avatarInitials: true,
       idProofUrl: true,
       idProofType: true,
