@@ -31,6 +31,15 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  async redirects() {
+    return [
+      {
+        source: "/trust",
+        destination: "/verify",
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {

@@ -109,7 +109,7 @@ export const createListingSchema = z.object({
   photos: z
     .array(safeMediaUrl)
     .min(2, "Please upload at least 2 photos")
-    .max(12, "Too many photos uploaded")
+    .max(20, "Too many photos uploaded")
     .refine(
       (arr) => new Set(arr).size >= 2,
       "Please upload at least 2 distinct photos"

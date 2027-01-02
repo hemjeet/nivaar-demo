@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rateLimit";
 import { prisma } from "@/lib/db";
 
 const decisionSchema = z.object({
@@ -19,6 +20,10 @@ export async function PATCH(
   }
   if (!admin.isAdmin) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+  }
+  const rl = await checkRateLimit(`admin-verify:${admin.id}`, 60, 60);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Admin rate limit reached" }, { status: 429 });
   }
 
   const existing = await prisma.user.findUnique({

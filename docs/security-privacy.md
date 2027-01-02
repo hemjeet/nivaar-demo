@@ -82,10 +82,11 @@
 3. **DigiLocker callback session binding:** `digilocker/callback` does not verify `verificationId` was issued to `user.id` (currently gated off in real prod without Cashfree keys).
 4. **Manual ID approval flag conflation:** `admin/verifications/[userId]` sets `aadhaarVerified: true` even for non-Aadhaar proof types.
 5. **No `purpose` column on `EmailOtp`:** Issuing a verify OTP invalidates an active reset OTP for the same email (and vice versa).
-6. **Admin & select routes lack rate limiting:** `/api/admin/**` and several user routes rely on auth/role only.
+6. **Read-only admin & select utility routes lack rate limiting** *(all `/api/admin/**` write routes now enforce `60/60s` or `10/300s` per admin)*.
 7. **Consent version not server-enforced:** Mutation routes do not yet reject users with stale/null `termsVersion`.
-8. **`supabase_admin` default ACLs:** Superuser-owned default grants cannot be altered from the `postgres` role.
+8. **`supabase_admin` default ACLs:** Superuser-owned default grants cannot be altered from the `postgres` role (mitigated by `p2_rls_auto_enable.sql` once applied on prod).
 9. **No CAPTCHA / Turnstile yet:** Planned for registration/OTP/listing forms.
 10. **In-memory rate limiter lacks eviction & cross-isolate sync:** Ensure Upstash Redis credentials are configured in production.
 11. **`CSP` allows `'unsafe-inline'` scripts/styles:** Required by current Next.js hydration setup without nonces.
 12. **No `isActive` / ban column on `User`:** Moderation currently operates at the listing level (`approvalStatus`).
+13. **Dependency CVEs requiring planned major upgrades (`npm audit --omit=dev`):** `zod < 4.6.6` (GHSA-mrhx-c7xc-m3w5, mitigated by strict length/array caps), `next`/`postcss <= 8.5.22` (build-time CSS, requires Next 16), `prisma`/`@prisma/config`/`deepmerge-ts`/`effect` (CLI/config-time, requires Prisma 8). Do not run blind `npm audit fix --force`.

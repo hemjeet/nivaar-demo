@@ -4,7 +4,8 @@
 
 ## 1. Current Test Coverage (Honest State)
 
-- **Automated test runner in repo:** **None** (no Jest, Vitest, or Playwright scripts are committed in `package.json`).
+- **Automated E2E suite in repo:** **Playwright (`@playwright/test`)** via [`playwright.config.ts`](../playwright.config.ts) (`desktop 1280×800`, `tablet 768×1024`, `mobile 375×812`) with 4 specs under `tests/e2e/`: `navigation.spec.ts`, `search-filters.spec.ts`, `listing-detail.spec.ts`, `a11y-and-errors.spec.ts`. Run via `npm run test:e2e` (set `PLAYWRIGHT_BASE_URL` for demo, `PW_CHANNEL=msedge` on Windows without Chromium download).
+- **CI workflow:** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `tsc --noEmit`, `npm audit --omit=dev --audit-level=high` (non-blocking until major upgrades), and `npm run build`.
 - **ESLint:** **Not installed/configured** (`npm run lint` exists in `package.json`, but no ESLint binary or config file exists in the repo).
 - **Type safety & build:** `npx tsc --noEmit` (`strict: true`) and `npm run build` (`prisma generate && next build`) serve as the primary static verification gates.
 - **Verification performed during P0/P1/P2 rollouts (ad-hoc `tsx` scripts outside git + SQL checks + local `next start` probes):**
@@ -52,16 +53,12 @@ Before promoting any release to production, verify on https://nivaar-demo.vercel
 
 | Area | Issue | Source |
 |---|---|---|
-| Meetup zones | `MEETUP_ZONES` keys `"Ahmedabad"`, but city dataset normalizes to `"Ahmadabad"` (falls back to generic zones) | `src/lib/constants.ts`, `indiaCitiesData.json` |
 | Scripts | `prisma/schema.prisma` comment cites `npm run db:use:pg`, which does not exist in `package.json` | `prisma/schema.prisma`, `package.json` |
-| Photo cap | `AdminVerticalsTab` / `admin/verticals` allow `maxPhotos <= 20`, but `createListingSchema` hard-caps `12` | `validators.ts`, `admin/verticals/route.ts` |
 | Min price | Client `sell/page.tsx` enforces `₹500`, API schema enforces `₹100` | `sell/page.tsx`, `validators.ts` |
 | Offer buttons | `messages/page.tsx` restricts Accept/Decline UI to `isSeller`, while `ChatDrawer` & API allow any non-sender recipient | `messages/page.tsx`, `ChatDrawer.tsx`, `offers/[messageId]` |
 | Feed vs SEO | Public feed includes `RESERVED` listings (`status != "SOLD"`), while `sitemap.ts` & `generateMetadata` index `ACTIVE` only | `page.tsx`, `sitemap.ts`, `listings/[id]/page.tsx` |
 | Spec filters | `specMin`/`specMax` run in JS after `take: 60` | `api/listings/route.ts` |
-| Profile PATCH | Uncaught `req.json()` on malformed body → `500`; `avatarInitials` not recalculated on `name` edit | `api/auth/me/route.ts` |
 | Rate limiter | Docstring says "Sliding-window" but implements fixed-window; in-memory `Map` has no eviction | `src/lib/rateLimit.ts` |
-| Trust redirect | `trust/page.tsx` App Router `redirect()` renders HTTP `200` meta/client redirect rather than edge `307` | `src/app/trust/page.tsx` |
 | Legacy files | `DEPLOY.md`, `prisma/schema.sqlite.prisma`, `prisma/dev.db`, unused `MAX_ACTIVE_LISTINGS_PER_USER`/`computeFairPriceBand`/`otpLoginSchema`/`aadhaarVerifySchema`/`validateCategorySpecs` | Repo root, `prisma/`, `src/lib/` |
 
 ---

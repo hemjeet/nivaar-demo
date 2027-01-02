@@ -132,7 +132,7 @@ export const MEETUP_ZONES: Record<string, string[]> = {
     "City Centre, Salt Lake",
     "Park Street Metro Concourse",
   ],
-  Ahmedabad: [
+  Ahmadabad: [
     "AlphaOne / Ahmedabad One Mall",
     "Palladium Mall, Thaltej",
     "SG Highway Public Plaza",

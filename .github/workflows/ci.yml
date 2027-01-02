@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript strict check
+        run: npx tsc --noEmit
+
+      - name: Dependency audit (high/critical)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Build Next.js app
+        env:
+          NEXT_PUBLIC_DEMO_MODE: "true"
+          AUTH_SECRET: "ci-build-only-placeholder-secret-0123456789abcdef"
+          DATABASE_URL: "postgresql://user:pass@localhost:5432/placeholder"
+          DIRECT_URL: "postgresql://user:pass@localhost:5432/placeholder"
+        run: npm run build

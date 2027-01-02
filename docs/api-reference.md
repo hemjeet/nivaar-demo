@@ -22,7 +22,7 @@ All **40** Route Handler files live under `src/app/api/**/route.ts`. There is no
 | `/api/auth/login` | `POST` | `none` | `login:<ip>` / 15 / 300s; `login-id:<raw>` / 10 / 300s | `passwordLoginSchema`: `{ identifier (min 2), password (min 1) }` (email, username, or 10-digit phone) | `200` `{ user }` + sets `nivaar_session` (`tv: tokenVersion`) | `400`, `401`, `429` |
 | `/api/auth/logout` | `POST` | `none` | None | None | `200` `{ ok: true }` (clears cookie) | — |
 | `/api/auth/me` | `GET` | `user` (optional) | None | None | `200` `{ user \| null }` | — |
-| `/api/auth/me` | `PATCH` | `user` | None | Inline Zod: `{ city? (2–60), name? (2–60) }` | `200` `{ user }` | `400`, `401` |
+| `/api/auth/me` | `PATCH` | `user` | None | Inline Zod: `{ city? (2–60), name? (2–60) }`; catches malformed JSON (`400`) and updates `avatarInitials` on `name` edit | `200` `{ user }` | `400`, `401` |
 | `/api/auth/consent` | `POST` | `user` | `consent:<userId>` / 10 / 600s | Inline Zod: `endUserOnly`, `ageConfirmed`, `termsAccepted`, `privacyAccepted` (`literal(true)`); records `CURRENT_TERMS_VERSION = "2027-01-mv"` | `200` `{ ok: true, user }` | `400`, `401`, `429` |
 | `/api/auth/email-otp/send` | `POST` | `user` | `email-otp-send:<uid>:<email>` / 5 / 900s; `email-otp-ip:<ip>` / 15 / 900s + DB 60s cooldown | `sendEmailOtpSchema`: `{ email }` (defaults to `user.email`) | `200` `{ ok, email, mode, cooldownSec: 60, expiresMinutes: 10, demoCode? }` | `400`, `401`, `409`, `429` (`retryAfterSec`), `502` |
 | `/api/auth/email-otp/verify` | `POST` | `user` | `email-otp-verify:<uid>:<email>` / 15 / 900s + DB 5 attempts | `verifyEmailOtpSchema`: `{ email, code (/^\d{6}$/) }` | `200` `{ ok: true, user }` (`emailVerified: true`) | `400` (`attemptsRemaining?`), `401`, `409`, `410`, `429` |
@@ -65,7 +65,9 @@ All **40** Route Handler files live under `src/app/api/**/route.ts`. There is no
 
 ---
 
-## 3. Admin Routes (11 files — ALL require `admin`, currently NO rate limiting)
+## 3. Admin Routes (11 files — ALL require `admin`; write routes rate-limited via `checkRateLimit`)
+
+*(Rate limits: `60 / 60s` per `admin-cfg`/`admin-mod`/`admin-verify`/`admin-cat:<userId>`; `catalog/import`: `10 / 300s` per `admin-import:<userId>`. Returns `429` when exceeded.)*
 
 | Route | Method | Auth / Env Gate | Input / Validation | Success Response | Error Codes |
 |---|---|---|---|---|---|
@@ -90,13 +92,11 @@ All **40** Route Handler files live under `src/app/api/**/route.ts`. There is no
 
 1. **`GET /api/listings` `mine`/`saved` return `200 []`** when unauthenticated rather than `401`.
 2. **Spec numeric filtering runs in JS after `take: 60`**, so `specMin`/`specMax` can miss valid listings outside the top 60 sorted rows.
-3. **`PATCH /api/auth/me`** calls `req.json()` without error catching (malformed JSON returns `500`) and does not recompute `avatarInitials` when `name` changes.
-4. **`POST /api/feedback`** uses `getSession()` (no `tokenVersion` check) and allows optional unauthenticated writes when enabled.
-5. **No rate limits** on `/api/admin/**`, `auth/demo`, `auth/me`, `listings/[id]` `PATCH`/`DELETE`, `catalog`, `pricing/suggest`, or `location/detect` IP path.
-6. **`POST /api/chats` & `POST /api/chats/[threadId]/messages`** do not block opening chats or texting on `SOLD` listings; `kind: "OFFER"` accepts omitted `offerAmountInr` (`null`).
-7. **`PATCH /api/offers/[messageId]`** does not check `emailVerified` and does not auto-transition the listing to `RESERVED` on `ACCEPTED`.
-8. **`PATCH /api/listings/[id]`** does not re-check `emailVerified` or `maxActiveListings` when changing `SOLD` → `ACTIVE`.
-9. **`GET /api/catalog?scope=variants`** does not check `model.isActive` or `model.status === "APPROVED"`.
-10. **Consent version (`CURRENT_TERMS_VERSION`)** is recorded in `register` and `consent`, but **not enforced** as a hard gate on API mutation routes.
-11. **`maxPhotos` mismatch:** `admin/verticals` permits up to `20`, while `createListingSchema` caps `photos` at `12`.
-12. **No endpoint serves `Listing.billUrl`:** `getPrivateInvoiceSignedUrl()` is only called for `User.idProofUrl` in `GET /api/admin/verifications`.
+3. **`POST /api/feedback`** uses `getSession()` (no `tokenVersion` check) and allows optional unauthenticated writes when enabled.
+4. **No rate limits** on read-only `/api/admin/**` GETs, `auth/demo`, `auth/me`, `listings/[id]` `PATCH`/`DELETE`, `catalog`, `pricing/suggest`, or `location/detect` IP path.
+5. **`POST /api/chats` & `POST /api/chats/[threadId]/messages`** do not block opening chats or texting on `SOLD` listings; `kind: "OFFER"` accepts omitted `offerAmountInr` (`null`).
+6. **`PATCH /api/offers/[messageId]`** does not check `emailVerified` and does not auto-transition the listing to `RESERVED` on `ACCEPTED`.
+7. **`PATCH /api/listings/[id]`** does not re-check `emailVerified` or `maxActiveListings` when changing `SOLD` → `ACTIVE`.
+8. **`GET /api/catalog?scope=variants`** does not check `model.isActive` or `model.status === "APPROVED"`.
+9. **Consent version (`CURRENT_TERMS_VERSION`)** is recorded in `register` and `consent`, but **not enforced** as a hard gate on API mutation routes.
+10. **No endpoint serves `Listing.billUrl`:** `getPrivateInvoiceSignedUrl()` is only called for `User.idProofUrl` in `GET /api/admin/verifications`.

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rateLimit";
 import { moderateListingSchema } from "@/lib/validators";
 
 export async function PATCH(
@@ -14,6 +15,10 @@ export async function PATCH(
   }
   if (!user.isAdmin) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+  }
+  const rl = await checkRateLimit(`admin-mod:${user.id}`, 60, 60);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Admin rate limit reached" }, { status: 429 });
   }
 
   const existing = await prisma.listing.findUnique({

@@ -15,13 +15,13 @@ Next.js 15 App Router with React 19, Tailwind CSS v4, `Manrope` (headings/prices
 | `/dashboard` | `dashboard/page.tsx` + `dashboard/layout.tsx` | Client / layout | `Dashboard`, `noindex,nofollow` | Profile header (masked email toggle, Settings menu), `ReconsentBanner`, 3 KPI cards, 2×2 vertical quota progress bars, pill tabs (`My listings`, `Saved listings`, `Active chats`) |
 | `/messages` | `messages/page.tsx` + `messages/layout.tsx` | Client / layout | `Messages`, `noindex,nofollow` | Full-page multi-thread inbox w/ 4s polling, offers, quick chips |
 | `/verify` | `verify/page.tsx` + `verify/layout.tsx` | Client / layout | `Trust & Verification`, `canonical: "/verify"`, demo=`noindex` | 6-digit Email OTP flow + optional/planned tiers |
-| `/trust` | `trust/page.tsx` | Server (`force-dynamic`) | Redirects to `/verify` | Legacy alias *(note: App Router streaming redirect returns HTTP `200` client/meta redirect in probe; omitted from `robots.ts` allow list)* |
+| `/trust` | `trust/page.tsx` + `next.config.ts` redirect | Edge `307` redirect | Redirects to `/verify` | Legacy alias (`permanent: false` in `next.config.ts`) |
 | `/admin` | `admin/page.tsx` + `admin/layout.tsx` | Client / layout | `Admin`, `noindex,nofollow` | Admin console (`listings`, `verifications`, `feedback` hidden on 404, `catalog`, `verticals`) |
 | `/terms` | `terms/page.tsx` | Server (`force-dynamic`) | `Terms of Service`, `canonical: "/terms"`, demo=`noindex` | Multi-vertical terms (`2027-01-mv`); live DB vertical limit table w/ fallback |
 | `/privacy` | `privacy/page.tsx` | Server | `Privacy Policy`, `canonical: "/privacy"`, demo=`noindex` | Privacy disclosures (`2027-01-mv`, RTO/VIN/property/Nominatim/invoices) |
 | `/robots.txt` | `robots.ts` | Metadata route | Demo: `Disallow: /`. Prod: allow public routes, disallow `/admin`, `/dashboard`, `/messages`, `/sell`, `/api/`, links `sitemap.xml` | Crawler directives |
 | `/sitemap.xml` | `sitemap.ts` | Route (`force-dynamic`) | Demo: `[]`. Prod: static 4 + up to 5,000 `ACTIVE`, `APPROVED`, verified, public, non-`demo-*` listings | Dynamic XML sitemap |
-| Loading / Error / 404 | `loading.tsx`, `listings/[id]/loading.tsx`, `error.tsx`, `not-found.tsx` | Server / Client (`error.tsx`) | — | Skeletons, branded recovery logging `error.digest` only, 404 page |
+| Loading / Error / 404 | `loading.tsx`, `listings/[id]/loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx` | Server / Client (`error.tsx`, `global-error.tsx`) | — | Skeletons, route & root crash recovery logging `error.digest` only, 404 page |
 
 > **OG image note:** `layout.tsx` does not currently configure a default `openGraph.images` thumbnail. Listing pages set `openGraph.images` from the first `https://` listing photo when available.
 

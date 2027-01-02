@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rateLimit";
 import {
   invalidateMarketplaceConfigCache,
   loadFullMarketplaceConfig,
@@ -51,6 +52,10 @@ export async function PATCH(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   if (!user.isAdmin) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+  const rl = await checkRateLimit(`admin-cfg:${user.id}`, 60, 60);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Admin rate limit reached" }, { status: 429 });
+  }
 
   const body = await req.json().catch(() => ({}));
   const parsed = updateVerticalSchema.safeParse(body);

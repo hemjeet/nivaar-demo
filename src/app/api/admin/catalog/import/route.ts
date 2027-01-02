@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rateLimit";
 import { prisma } from "@/lib/db";
 import { bulkImportCatalog } from "@/lib/catalogUtils";
 
@@ -75,6 +76,10 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   if (!user.isAdmin) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+  const rl = await checkRateLimit(`admin-import:${user.id}`, 10, 300);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Catalog import rate limit reached" }, { status: 429 });
+  }
 
   const body = await req.json().catch(() => null);
   if (!body) {

@@ -52,7 +52,8 @@ Provisions Mumbai (`ap-south-1`) storage with least-privilege IAM:
 
 - **Health endpoint:** `GET /api/health` (`force-dynamic`, `Cache-Control: no-store`) executes `SELECT 1`. Returns `200 { ok: true, db: "ok", latencyMs }` or `503 { ok: false, db: "error" }`. Wire external uptime probes (e.g., UptimeRobot / Better Stack) here.
 - **Telemetry:** `@vercel/analytics` and `@vercel/speed-insights` are mounted in `src/app/layout.tsx`.
-- **Error boundaries & logs:** `src/app/error.tsx` logs `error.digest || error.name` only. API routes log HTTP status or error `.name` without dumping request bodies, secrets, or stack traces.
+- **Error boundaries & logs:** `src/app/error.tsx` and `src/app/global-error.tsx` log `error.digest || error.name` only. `src/instrumentation.ts` exports `onRequestError` emitting redacted JSON (`method`, `routePath`, `routeType`, `errorType`, `digest`) with zero headers, cookies, bodies, or stack traces. API routes log HTTP status or error `.name` only.
+- **CI:** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `tsc --noEmit`, `npm audit --omit=dev --audit-level=high`, and `npm run build` on PRs and pushes to `main`.
 - **No external APM/Sentry configured** yet; inspect Vercel Function Logs and Supabase Logs Explorer during incidents.
 
 ---
