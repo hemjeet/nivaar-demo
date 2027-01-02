@@ -10,7 +10,9 @@ const manualVerifySchema = z.object({
     .trim()
     .min(5, "Please upload a redacted ID photo")
     .refine(
-      (v) => v.startsWith("private://") || v.startsWith("/uploads/"),
+      (v) =>
+        v.startsWith("private://") ||
+        (process.env.NODE_ENV !== "production" && v.startsWith("/uploads/")),
       "ID proof must be uploaded through the private vault"
     ),
   idProofType: z.enum([
@@ -33,13 +35,14 @@ const manualVerifySchema = z.object({
 
 export async function POST(req: NextRequest) {
   if (
+    process.env.ENABLE_MANUAL_ID_REVIEW !== "true" ||
     process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
     process.env.DISABLE_REAL_ID_UPLOADS === "true"
   ) {
     return NextResponse.json(
       {
         error:
-          "Real identity document uploads are disabled in the public demo. Do not upload sensitive IDs here.",
+          "Manual identity document uploads are disabled during the email-first MVP.",
       },
       { status: 403 }
     );
@@ -48,6 +51,12 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Please log in first" }, { status: 401 });
+  }
+  if (!user.emailVerified) {
+    return NextResponse.json(
+      { error: "Verify your email address first." },
+      { status: 403 }
+    );
   }
 
   const rl = await checkRateLimit(`manual-kyc:${user.id}`, 6, 600);
@@ -58,7 +67,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
   const parsed = manualVerifySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
