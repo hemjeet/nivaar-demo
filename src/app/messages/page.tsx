@@ -321,8 +321,8 @@ export default function MessagesPage() {
                         <div
                           className={`max-w-[78%] px-3.5 py-2 rounded-2xl text-xs ${
                             mine
-                              ? "bg-[#141414] text-white"
-                              : "bg-white border border-[#E5E7EB] text-[#2C2C2D]"
+                              ? "bg-[#124E46] text-white"
+                              : "bg-white border border-[#E3E7DF] text-[#172522]"
                           }`}
                         >
                           {m.body}
