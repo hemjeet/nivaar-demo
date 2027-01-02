@@ -2,7 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ExternalLink, Send, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Camera,
+  ExternalLink,
+  MessageCircle,
+  Minus,
+  Send,
+  X,
+} from "lucide-react";
 import {
   QUICK_CHAT_MESSAGES,
   detectScamKeyword,
@@ -28,6 +36,8 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
   const [offerAmount, setOfferAmount] = useState("");
   const [loadingThreads, setLoadingThreads] = useState(false);
   const [sending, setSending] = useState(false);
+  const [minimized, setMinimized] = useState(false);
+  const [brokenThumbId, setBrokenThumbId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const loadThreads = useCallback(async () => {
@@ -39,7 +49,10 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
         const data = await res.json();
         setThreads(data.threads || []);
         setActiveId((prev) => {
-          if (initialThreadId && data.threads.some((t: ThreadDTO) => t.id === initialThreadId)) {
+          if (
+            initialThreadId &&
+            data.threads.some((t: ThreadDTO) => t.id === initialThreadId)
+          ) {
             return initialThreadId;
           }
           if (prev && data.threads.some((t: ThreadDTO) => t.id === prev)) return prev;
@@ -58,6 +71,12 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
       setMessages(data.messages || []);
     }
   }, []);
+
+  useEffect(() => {
+    if (open) {
+      setMinimized(false);
+    }
+  }, [open, initialThreadId]);
 
   useEffect(() => {
     if (open && user) {
@@ -88,11 +107,15 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
   }, [open, onClose]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+    if (!minimized) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages.length, minimized]);
 
   const activeThread = threads.find((t) => t.id === activeId) || null;
   const draftScamRisk = detectScamKeyword(draft);
+  const thumbSrc = activeThread?.listing.photos[0] || "";
+  const showThumb = Boolean(thumbSrc) && brokenThumbId !== activeThread?.listing.id;
 
   const sendText = async (text: string) => {
     if (!activeId || !text.trim()) return;
@@ -179,46 +202,86 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
 
   if (!open) return null;
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end overflow-hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Chats and offers"
-    >
-      {/* Softer Backdrop Overlay */}
-      <div
-        onClick={onClose}
-        aria-hidden="true"
-        className="fixed inset-0 bg-[#172522]/25 backdrop-blur-[2px]"
-      />
+  // Minimized floating pill (desktop / tablet)
+  if (minimized) {
+    const label = activeThread
+      ? `Chat · ${activeThread.otherUser.username}`
+      : threads.length > 0
+        ? `Chats (${threads.length})`
+        : "Chats & Offers";
+    return (
+      <div className="fixed bottom-4 right-4 z-50 flex items-center gap-1 rounded-full bg-[#124E46] text-white shadow-[0_10px_28px_rgba(18,78,70,0.3)] border border-white/15 pl-3.5 pr-1.5 py-1.5">
+        <button
+          type="button"
+          onClick={() => setMinimized(false)}
+          className="inline-flex items-center gap-2 text-xs font-semibold pr-1.5 max-w-[200px] truncate"
+          aria-label="Expand chat window"
+        >
+          <MessageCircle className="w-4 h-4 shrink-0 text-[#B9EA66]" aria-hidden="true" />
+          <span className="truncate">{label}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close chat"
+          className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition shrink-0"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    );
+  }
 
-      {/* Responsive Drawer: full mobile, 60-70% tablet, 380-440px laptop, 440-480px desktop */}
-      <aside className="relative z-10 w-full sm:w-[66%] md:w-[62%] lg:w-[420px] xl:w-[460px] h-[100dvh] max-h-[100dvh] bg-white shadow-2xl border-l border-[#E3E7DF] flex flex-col overflow-hidden">
+  return (
+    /* Non-blocking floating dock on tablet/desktop (pointer-events-none wrapper); full-screen sheet on mobile */
+    <div className="fixed inset-0 z-50 flex items-end justify-end pointer-events-none sm:p-4">
+      <aside
+        role="dialog"
+        aria-label="Chats and offers"
+        className="pointer-events-auto w-full h-[100dvh] sm:w-[390px] xl:w-[410px] sm:h-[min(560px,calc(100dvh-96px))] sm:max-h-[calc(100dvh-96px)] bg-white sm:rounded-2xl sm:border sm:border-[#E3E7DF] shadow-[0_12px_40px_rgba(18,78,70,0.18)] flex flex-col overflow-hidden"
+      >
         {/* Compact Sticky Header */}
-        <div className="shrink-0 sticky top-0 z-10 px-4 py-2.5 bg-white border-b border-[#E3E7DF] flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="font-heading text-sm font-bold text-[#172522] leading-tight truncate">
-              Chats &amp; Offers
-            </h2>
-            <p className="text-[11px] text-[#667570] leading-tight truncate">
-              Direct buyer–seller inbox
-            </p>
+        <div className="shrink-0 px-4 py-2.5 bg-white border-b border-[#E3E7DF] flex items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2">
+            <span className="w-7 h-7 rounded-full bg-[#E9F1EE] text-[#124E46] flex items-center justify-center shrink-0">
+              <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-heading text-sm font-bold text-[#172522] leading-tight truncate">
+                {activeThread ? activeThread.otherUser.name : "Chats & Offers"}
+              </h2>
+              <p className="text-[11px] text-[#667570] leading-tight truncate">
+                {activeThread
+                  ? `@${activeThread.otherUser.username}`
+                  : "Direct buyer–seller inbox"}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+
+          <div className="flex items-center gap-0.5 shrink-0">
             <Link
               href="/messages"
               onClick={onClose}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#124E46] hover:bg-[#E9F1EE] transition"
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-[#124E46] hover:bg-[#E9F1EE] transition"
             >
               <span>Full view</span>
               <ExternalLink className="w-3 h-3" aria-hidden="true" />
             </Link>
             <button
               type="button"
+              onClick={() => setMinimized(true)}
+              className="hidden sm:inline-flex w-7 h-7 rounded-full items-center justify-center hover:bg-[#EFF2EB] text-[#53615D] transition"
+              aria-label="Minimize chat"
+              title="Minimize"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[#EFF2EB] text-[#53615D] transition"
-              aria-label="Close chat drawer"
+              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[#EFF2EB] text-[#53615D] transition"
+              aria-label="Close chat"
+              title="Close"
             >
               <X className="w-4 h-4" />
             </button>
@@ -237,15 +300,15 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
           </span>
         </div>
 
-        {/* Thread selector strip */}
-        {threads.length > 0 && (
-          <div className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 border-b border-[#EFF2EB] overflow-x-auto scrollbar-none bg-[#F7F8F4]">
+        {/* Thread selector strip — hidden when there is only 1 conversation */}
+        {threads.length > 1 && (
+          <div className="shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 border-b border-[#EFF2EB] overflow-x-auto scrollbar-none bg-[#F7F8F4]">
             {threads.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setActiveId(t.id)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap border transition shrink-0 ${
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap border transition shrink-0 ${
                   t.id === activeId
                     ? "bg-[#124E46] text-white border-[#124E46]"
                     : "bg-white text-[#4B5C57] border-[#E3E7DF] hover:border-[#124E46] hover:text-[#172522]"
@@ -266,14 +329,17 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
                 onClick={onClose}
                 className="flex items-center gap-2.5 min-w-0 flex-1"
               >
-                <div className="w-9 h-9 rounded-lg bg-[#EFF2EB] overflow-hidden shrink-0">
-                  {activeThread.listing.photos[0] && (
+                <div className="w-9 h-9 rounded-lg bg-[#E9F1EE] border border-[#E3E7DF] overflow-hidden shrink-0 flex items-center justify-center text-[#124E46]/70">
+                  {showThumb ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={activeThread.listing.photos[0]}
+                      src={thumbSrc}
                       alt={activeThread.listing.title}
+                      onError={() => setBrokenThumbId(activeThread.listing.id)}
                       className="w-full h-full object-cover"
                     />
+                  ) : (
+                    <Camera className="w-4 h-4" aria-hidden="true" />
                   )}
                 </div>
                 <div className="min-w-0">
@@ -319,7 +385,7 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
             </div>
 
             {offerOpen && (
-              <div className="shrink-0 px-3.5 py-2.5 bg-[#E9F1EE] border-b border-[#124E46]/15 flex items-center gap-2">
+              <div className="shrink-0 px-3.5 py-2 bg-[#E9F1EE] border-b border-[#124E46]/15 flex items-center gap-2">
                 <input
                   type="number"
                   value={offerAmount}
@@ -332,7 +398,7 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
                   type="button"
                   onClick={sendOffer}
                   disabled={sending}
-                  className="brand-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold shrink-0"
+                  className="brand-btn px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0"
                 >
                   Send Offer
                 </button>
@@ -360,20 +426,22 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
                       key={m.id}
                       className={`${
                         mine ? "ml-auto" : "mr-auto"
-                      } max-w-[85%] rounded-2xl bg-white border border-[#124E46]/25 p-3.5 shadow-xs space-y-1.5 text-xs min-w-0`}
+                      } max-w-[82%] rounded-2xl bg-white border border-[#124E46]/25 p-3 shadow-xs space-y-1 text-xs min-w-0`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#124E46]">
+                        <span className="font-bold text-[11px] text-[#124E46]">
                           STRUCTURED OFFER
                         </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#EFF2EB] text-[11px] font-semibold text-[#172522]">
+                        <span className="px-2 py-0.5 rounded-full bg-[#EFF2EB] text-[10px] font-semibold text-[#172522]">
                           {m.offerStatus}
                         </span>
                       </div>
-                      <div className="font-heading text-lg font-extrabold text-[#172522] tabular-nums">
+                      <div className="font-heading text-base font-extrabold text-[#172522] tabular-nums">
                         {formatINR(m.offerAmountInr ?? 0)}
                       </div>
-                      <div className="text-[#4B5C57] break-words">{m.body}</div>
+                      <div className="text-[11px] text-[#4B5C57] break-words">
+                        {m.body}
+                      </div>
                       {m.offerStatus === "PENDING" && isRecipient && (
                         <div className="flex gap-2 pt-1.5">
                           <button
@@ -392,7 +460,7 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
                           </button>
                         </div>
                       )}
-                      <div className="text-[11px] text-[#667570] pt-0.5">
+                      <div className="text-[10px] text-[#667570] pt-0.5">
                         {timeAgo(m.createdAt)}
                       </div>
                     </div>
@@ -431,14 +499,14 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
             </div>
 
             {/* Sticky Bottom Quick Chips & Composer */}
-            <div className="shrink-0 bg-white border-t border-[#E3E7DF] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-              <div className="px-3 pt-2 pb-1.5 flex gap-1.5 overflow-x-auto scrollbar-none">
+            <div className="shrink-0 bg-white border-t border-[#E3E7DF] pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+              <div className="px-3 pt-2 pb-1 flex gap-1.5 overflow-x-auto scrollbar-none">
                 {QUICK_CHAT_MESSAGES.map((txt) => (
                   <button
                     key={txt}
                     type="button"
                     onClick={() => sendText(txt)}
-                    className="shrink-0 px-3 py-1 rounded-full bg-[#F7F8F4] border border-[#E3E7DF] hover:bg-[#E9F1EE] hover:border-[#124E46]/30 text-[11px] font-medium text-[#172522] transition"
+                    className="shrink-0 px-2.5 py-1 rounded-full bg-[#F7F8F4] border border-[#E3E7DF] hover:bg-[#E9F1EE] hover:border-[#124E46]/30 text-[11px] font-medium text-[#172522] transition"
                   >
                     {txt}
                   </button>
@@ -446,7 +514,7 @@ export function ChatDrawer({ open, initialThreadId, onClose }: ChatDrawerProps) 
               </div>
 
               {draftScamRisk && (
-                <div className="px-3.5 py-1.5 bg-rose-50 text-[11px] text-rose-700 font-medium border-t border-rose-100">
+                <div className="px-3.5 py-1 bg-rose-50 text-[11px] text-rose-700 font-medium border-t border-rose-100">
                   Heads up: QR / advance-token terms trigger our anti-scam shield.
                 </div>
               )}
